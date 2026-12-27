@@ -1,0 +1,11 @@
+[package]
+name = "funfleet-cli"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+funfleet-api = {path="../funfleet-api"}
+tokio = {version="1", features=["macros","rt-multi-thread"]}
+[[bin]]
+name="funfleet"
+path="src/main.rs"
