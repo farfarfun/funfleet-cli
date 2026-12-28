@@ -7,6 +7,7 @@ funfleet runner start|start-sync <workspace>
 funfleet runner status|list|stop|logs
 funfleet runner stop-session <session-id>
 funfleet doctor
+funfleet resume [session]
 funfleet import <codex|claude|pi> <default-workspace> <transcript.jsonl>
 funfleet mcp
 funfleet attach --socket <absolute-path> --list (Unix)
@@ -54,6 +55,8 @@ async fn main() -> Result<(), Error> {
             "{}",
             funfleet_api::desktop_threads(std::path::Path::new(path)).await?
         ),
+        ["resume"] => Console::connect()?.resume(None).await?,
+        ["resume", id] => Console::connect()?.resume(Some(id)).await?,
         ["--help"] | ["-h"] => println!("{USAGE}"),
         ["usage", rest @ ..] => {
             let mut since = None;
