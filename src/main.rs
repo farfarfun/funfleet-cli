@@ -9,8 +9,8 @@ funfleet runner stop-session <session-id>
 funfleet doctor
 funfleet resume [session]
 funfleet terminal <session> --share-tmux <pane-id> (read-only, Unix)
-funfleet import <codex|claude|pi> <default-workspace> <transcript.jsonl>
-funfleet import <codex|claude|pi> --workspace <alias> <transcript.jsonl>
+funfleet import <codex|claude|pi> <default-workspace> <transcript.jsonl> [--include-images]
+funfleet import <codex|claude|pi> --workspace <alias> <transcript.jsonl> [--include-images]
 funfleet mcp
 funfleet attach --socket <absolute-path> --list (Unix)
 funfleet job list <session>
@@ -158,6 +158,21 @@ async fn main() -> Result<(), Error> {
                     .await?;
             }
         }
+        [
+            "import",
+            agent,
+            "--workspace",
+            alias,
+            file,
+            "--include-images",
+        ] => println!(
+            "{}",
+            funfleet_api::import_images(agent, alias, std::path::Path::new(file), true).await?
+        ),
+        ["import", agent, root, file, "--include-images"] if *root != "--workspace" => println!(
+            "{}",
+            funfleet_api::import_images(agent, root, std::path::Path::new(file), false).await?
+        ),
         ["import", agent, "--workspace", alias, file] => println!(
             "{}",
             funfleet_api::import_workspace(agent, alias, std::path::Path::new(file)).await?
