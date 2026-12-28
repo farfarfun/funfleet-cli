@@ -9,8 +9,8 @@ funfleet runner stop-session <session-id>
 funfleet doctor
 funfleet resume [session]
 funfleet terminal <session> --share-tmux <pane-id> (read-only, Unix)
-funfleet import <codex|claude|pi> <default-workspace> <transcript.jsonl> [--include-images]
-funfleet import <codex|claude|pi> --workspace <alias> <transcript.jsonl> [--include-images]
+funfleet import <codex|claude|pi> <default-workspace> <transcript.jsonl> [--include-images] [--include-tools]
+funfleet import <codex|claude|pi> --workspace <alias> <transcript.jsonl> [--include-images] [--include-tools]
 funfleet mcp
 funfleet attach --socket <absolute-path> --list (Unix)
 funfleet job list <session>
@@ -158,33 +158,15 @@ async fn main() -> Result<(), Error> {
                     .await?;
             }
         }
-        [
-            "import",
-            agent,
-            "--workspace",
-            alias,
-            file,
-            "--include-images",
-        ] => println!(
+        ["import", agent, "--workspace", alias, file, flags @ ..] => println!(
             "{}",
-            funfleet_api::import_images(agent, alias, std::path::Path::new(file), true).await?
+            funfleet_api::import_options(agent, alias, std::path::Path::new(file), true, flags)
+                .await?
         ),
-        ["import", agent, root, file, "--include-images"] if *root != "--workspace" => println!(
+        ["import", agent, root, file, flags @ ..] if *root != "--workspace" => println!(
             "{}",
-            funfleet_api::import_images(agent, root, std::path::Path::new(file), false).await?
-        ),
-        ["import", agent, "--workspace", alias, file] => println!(
-            "{}",
-            funfleet_api::import_workspace(agent, alias, std::path::Path::new(file)).await?
-        ),
-        ["import", agent, root, file] => println!(
-            "{}",
-            funfleet_api::import(
-                agent,
-                std::path::Path::new(root),
-                std::path::Path::new(file)
-            )
-            .await?
+            funfleet_api::import_options(agent, root, std::path::Path::new(file), false, flags)
+                .await?
         ),
         ["doctor"] => println!("{}", funfleet_api::doctor().await?),
         ["runner", action @ ("status" | "list")] => println!(
