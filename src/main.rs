@@ -1,18 +1,79 @@
-use std::{env, path::PathBuf};
+use funfleet_api::Console;
+use std::{env, io::Read, path::PathBuf};
+
+const USAGE: &str = "funfleet hub
+funfleet runner start <workspace>
+funfleet ping-peer --list [--all]
+funfleet ping-peer <session> [--wake] <message>
+funfleet search-peers <query>
+funfleet inspect-peer <session>
+funfleet spawn-peer --machine <machine> --agent <agent> --name <title> <message>
+Use --message-file <path|-> instead of <message> to read a file or stdin.";
+
+type Error = Box<dyn std::error::Error>;
+
+fn message(args: &[&str]) -> Result<String, Error> {
+    let mut text = String::new();
+    match args {
+        [value] => text.push_str(value),
+        ["--message-file", path] => {
+            let input: Box<dyn Read> = if *path == "-" {
+                Box::new(std::io::stdin())
+            } else {
+                Box::new(std::fs::File::open(path)?)
+            };
+            input.take(16385).read_to_string(&mut text)?;
+        }
+        _ => return Err(USAGE.into()),
+    }
+    if text.trim().is_empty() || text.len() > 16384 {
+        return Err("message must contain 1 to 16384 bytes".into());
+    }
+    Ok(text)
+}
 
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+async fn main() -> Result<(), Error> {
     let args: Vec<_> = env::args().skip(1).collect();
+    let args: Vec<_> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
-        [cmd] if cmd == "hub" => funfleet_api::hub().await?,
-        [cmd, action, root] if cmd == "runner" && action == "start" => {
+        ["--help"] | ["-h"] => println!("{USAGE}"),
+        ["hub"] => funfleet_api::hub().await?,
+        ["runner", "start", root] => {
             let root = PathBuf::from(root).canonicalize()?;
             if !root.is_dir() {
                 return Err("workspace must be a directory".into());
             }
             funfleet_api::runner(root).await?;
         }
-        _ => return Err("usage: funfleet hub | funfleet runner start <workspace>".into()),
+        ["ping-peer", "--list"] | ["ping-peer", "--list", "--all"] => {
+            println!("{}", Console::connect()?.list("", args.len() == 2).await?)
+        }
+        ["search-peers", query] => println!("{}", Console::connect()?.list(query, false).await?),
+        ["inspect-peer", id] => println!("{}", Console::connect()?.inspect(id).await?),
+        ["ping-peer", id, rest @ ..] if !id.starts_with('-') => {
+            let wake = rest.first() == Some(&"--wake");
+            let prompt = message(if wake { &rest[1..] } else { rest })?;
+            println!("{}", Console::connect()?.ping(id, &prompt, wake).await?);
+        }
+        [
+            "spawn-peer",
+            "--machine",
+            machine,
+            "--agent",
+            agent,
+            "--name",
+            title,
+            rest @ ..,
+        ] => {
+            println!(
+                "{}",
+                Console::connect()?
+                    .spawn(machine, agent, title, &message(rest)?)
+                    .await?
+            );
+        }
+        _ => return Err(USAGE.into()),
     }
     Ok(())
 }
