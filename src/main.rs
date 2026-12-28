@@ -14,7 +14,7 @@ funfleet mcp
 funfleet attach --socket <absolute-path> --list (Unix)
 funfleet job list <session>
 funfleet job set|update|clear <session> <key> [options]
-funfleet job run <session> <key> --label <label> --progress unknown -- <command> [args...]
+funfleet job run <session> <key> --label <label> --progress unknown|fraction|until [--wake-on-terminal] -- <command> [args...]
 funfleet usage [--since 24h] [--until epoch_ms] [--json]
 funfleet ping-peer --list [--all]
 funfleet ping-peer <session> [--wake] <message> [--delivery-mode auto|queue|steer] [--receipt hub]
@@ -92,20 +92,10 @@ async fn main() -> Result<(), Error> {
                 .change_job(action, thread, key, args)
                 .await?
         ),
-        [
-            "job",
-            "run",
-            thread,
-            key,
-            "--label",
-            label,
-            "--progress",
-            "unknown",
-            "--",
-            args @ ..,
-        ] => {
+        ["job", "run", thread, key, rest @ ..] => {
+            let sep = rest.iter().position(|v| *v == "--").ok_or(USAGE)?;
             Console::connect()?
-                .run_job(thread, key, label, args)
+                .run_with_options(thread, key, &rest[..sep], &rest[sep + 1..])
                 .await?
         }
         ["import", agent, root, file] => println!(
