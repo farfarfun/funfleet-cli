@@ -13,7 +13,7 @@ funfleet import <codex|claude|pi> <default-workspace> <transcript.jsonl> [--incl
 funfleet import <codex|claude|pi> --workspace <alias> <transcript.jsonl> [--include-images] [--include-tools]
 funfleet import opencode <default-workspace|--workspace alias> <opencode.db> --session <ses_id> [--include-tools]
 funfleet mcp
-funfleet set-mode <session-id-or-prefix> default|plan (idle OpenCode sessions)
+funfleet set-mode <session-id-or-prefix> default|plan (idle Claude or OpenCode sessions)
 funfleet link-pr <url|owner/repo#N> (inside a running task)
 funfleet attach --socket <absolute-path> --list (Unix)
 funfleet attach <native-thread-id> --socket <absolute-path> [--new-view] (Unix, share completed text with Hub until Ctrl+C)
@@ -87,13 +87,11 @@ fn peer_help(command: &str) {
 async fn run(args: &[&str]) -> Result<(), Error> {
     match args {
         ["set-mode", "--help" | "-h"] => println!(
-            "Usage: funfleet set-mode <session-id-or-prefix> default|plan (idle OpenCode sessions)"
+            "Usage: funfleet set-mode <session-id-or-prefix> default|plan (idle Claude or OpenCode sessions)"
         ),
         ["set-mode", id, mode] => {
             let session = Console::connect()?.set_mode(id, mode).await?;
-            println!(
-                "funfleet set-mode: OK - {session} (opencode) is now {mode} (applies on next resume)"
-            );
+            println!("funfleet set-mode: OK - {session} is now {mode} (applies on next resume)");
         }
         ["set-mode", ..] => {
             return Err("Usage: funfleet set-mode <session-id-or-prefix> default|plan".into());
