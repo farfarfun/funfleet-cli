@@ -16,7 +16,7 @@ funfleet usage [--since 24h] [--until epoch_ms] [--json]
 funfleet ping-peer --list [--all]
 funfleet ping-peer <session> [--wake] <message>
 funfleet search-peers <query>
-funfleet inspect-peer <session>
+funfleet inspect-peer <session> [--limit N]
 funfleet spawn-peer --name <title> <message> (inside an authorized task)
 funfleet spawn-peer --machine <machine> [--agent <agent>] --name <title> [--parent <session>] <message>
 Use --message-file <path|-> instead of <message> to read a file or stdin.";
@@ -130,6 +130,10 @@ async fn main() -> Result<(), Error> {
             println!("{}", Console::connect()?.list("", args.len() == 2).await?)
         }
         ["search-peers", query] => println!("{}", Console::connect()?.list(query, false).await?),
+        ["inspect-peer", id, "--limit", n] => println!(
+            "{}",
+            Console::connect()?.inspect_limit(id, n.parse()?).await?
+        ),
         ["inspect-peer", id] => println!("{}", Console::connect()?.inspect(id).await?),
         ["ping-peer", id, rest @ ..] if !id.starts_with('-') => {
             let wake = rest.first() == Some(&"--wake");
