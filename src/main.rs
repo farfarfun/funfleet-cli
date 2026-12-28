@@ -2,7 +2,7 @@ mod service;
 use funfleet_api::Console;
 use std::{env, io::Read, path::PathBuf};
 
-const USAGE: &str = "funfleet hub
+const USAGE: &str = "funfleet hub [--relay|--no-relay]
 funfleet runner start|start-sync <workspace>
 funfleet runner status|list|stop|logs
 funfleet runner stop-session <session-id>
@@ -64,7 +64,9 @@ async fn main() -> Result<(), Error> {
             println!("{}", Console::connect()?.usage(since, until).await?);
         }
         ["mcp"] => funfleet_api::mcp().await?,
-        ["hub"] => funfleet_api::hub().await?,
+        ["hub", flags @ ..] if flags.iter().all(|s| matches!(*s, "--relay" | "--no-relay")) => {
+            funfleet_api::hub_with_relay(flags.last() == Some(&"--relay")).await?;
+        }
         ["job", "list", thread] => println!("{}", Console::connect()?.list_jobs(thread).await?),
         [
             "job",
