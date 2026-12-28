@@ -2,7 +2,10 @@ use funfleet_api::Console;
 use std::{env, io::Read, path::PathBuf};
 
 const USAGE: &str = "funfleet hub
-funfleet runner start <workspace>
+funfleet runner start|start-sync <workspace>
+funfleet runner status|list
+funfleet runner stop-session <session-id>
+funfleet doctor
 funfleet usage [--since 24h] [--until epoch_ms] [--json]
 funfleet ping-peer --list [--all]
 funfleet ping-peer <session> [--wake] <message>
@@ -54,7 +57,15 @@ async fn main() -> Result<(), Error> {
             println!("{}", Console::connect()?.usage(since, until).await?);
         }
         ["hub"] => funfleet_api::hub().await?,
-        ["runner", "start", root] => {
+        ["doctor"] => println!("{}", funfleet_api::doctor().await?),
+        ["runner", action @ ("status" | "list")] => println!(
+            "{}",
+            funfleet_api::runner_control(None, *action == "list").await?
+        ),
+        ["runner", "stop-session", id] => {
+            println!("{}", funfleet_api::runner_control(Some(id), false).await?)
+        }
+        ["runner", "start" | "start-sync", root] => {
             let root = PathBuf::from(root).canonicalize()?;
             if !root.is_dir() {
                 return Err("workspace must be a directory".into());
