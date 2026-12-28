@@ -15,6 +15,7 @@ funfleet ping-peer --list [--all]
 funfleet ping-peer <session> [--wake] <message>
 funfleet search-peers <query>
 funfleet inspect-peer <session>
+funfleet spawn-peer --name <title> <message> (inside an authorized task)
 funfleet spawn-peer --machine <machine> [--agent <agent>] --name <title> [--parent <session>] <message>
 Use --message-file <path|-> instead of <message> to read a file or stdin.";
 
@@ -114,8 +115,21 @@ async fn main() -> Result<(), Error> {
         ["ping-peer", id, rest @ ..] if !id.starts_with('-') => {
             let wake = rest.first() == Some(&"--wake");
             let prompt = message(if wake { &rest[1..] } else { rest })?;
-            println!("{}", Console::connect()?.ping(id, &prompt, wake).await?);
+            match Console::connect()?.ping(id, &prompt, wake).await {
+                Ok(result) => println!("{result}"),
+                Err(e) if e.is::<funfleet_api::InactivePeer>() => {
+                    eprintln!("{e}");
+                    std::process::exit(5);
+                }
+                Err(e) => return Err(e),
+            }
         }
+        ["spawn-peer", "--name", title, rest @ ..] => println!(
+            "{}",
+            Console::connect()?
+                .spawn_member(title, &message(rest)?)
+                .await?
+        ),
         ["spawn-peer", "--machine", machine, args @ ..] => {
             let (agent, title, rest) = match args {
                 ["--agent", agent, "--name", title, rest @ ..] => (Some(*agent), title, rest),
