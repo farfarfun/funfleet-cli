@@ -58,17 +58,21 @@ async fn main() -> Result<(), Error> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
         ["link-pr", "--help" | "-h"] => println!("Usage: funfleet link-pr <url|owner/repo#N>"),
-        ["link-pr", input]
-            if env::var_os("FUNFLEET_PEER_TOKEN").is_some()
-                && funfleet_api::github_pr(input).is_some() =>
-        {
-            let (repo, number) = funfleet_api::github_pr(input).unwrap();
-            let id = Console::connect()?.link_pr(input).await?;
+        ["link-pr", rest @ ..] => {
+            let parsed = match rest {
+                [input] if env::var_os("FUNFLEET_PEER_TOKEN").is_some() => {
+                    funfleet_api::github_pr(input)
+                }
+                _ => None,
+            };
+            let Some((repo, number)) = parsed else {
+                eprintln!("Usage: funfleet link-pr <url|owner/repo#N> inside a running task");
+                std::process::exit(2)
+            };
+            let id = Console::connect()?
+                .link_pr(&format!("{repo}#{number}"))
+                .await?;
             println!("Linked {repo}#{number} to session {id}");
-        }
-        ["link-pr", ..] => {
-            eprintln!("Usage: funfleet link-pr <url|owner/repo#N> inside a running task");
-            std::process::exit(2)
         }
 
         #[cfg(unix)]
