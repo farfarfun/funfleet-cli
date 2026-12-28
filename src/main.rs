@@ -3,6 +3,7 @@ use std::{env, io::Read, path::PathBuf};
 
 const USAGE: &str = "funfleet hub
 funfleet runner start <workspace>
+funfleet usage [--since 24h] [--until epoch_ms] [--json]
 funfleet ping-peer --list [--all]
 funfleet ping-peer <session> [--wake] <message>
 funfleet search-peers <query>
@@ -38,6 +39,20 @@ async fn main() -> Result<(), Error> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
         ["--help"] | ["-h"] => println!("{USAGE}"),
+        ["usage", rest @ ..] => {
+            let mut since = None;
+            let mut until = None;
+            let mut args = rest.iter().copied();
+            while let Some(arg) = args.next() {
+                match arg {
+                    "--since" => since = Some(args.next().ok_or(USAGE)?),
+                    "--until" => until = Some(args.next().ok_or(USAGE)?),
+                    "--json" => {}
+                    _ => return Err(USAGE.into()),
+                }
+            }
+            println!("{}", Console::connect()?.usage(since, until).await?);
+        }
         ["hub"] => funfleet_api::hub().await?,
         ["runner", "start", root] => {
             let root = PathBuf::from(root).canonicalize()?;
