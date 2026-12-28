@@ -7,7 +7,7 @@ funfleet runner start|start-sync <workspace>
 funfleet runner status|list|stop|logs
 funfleet runner stop-session <session-id>
 funfleet doctor
-funfleet import <codex|claude> <default-workspace> <transcript.jsonl>
+funfleet import <codex|claude|pi> <default-workspace> <transcript.jsonl>
 funfleet mcp
 funfleet job list <session>
 funfleet job set|update|clear <session> <key> [options]
