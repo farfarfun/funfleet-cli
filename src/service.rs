@@ -1,8 +1,9 @@
 use super::Error;
 use std::{
     env,
+    fs::TryLockError,
     fs::{self, File, OpenOptions},
-    io::{ErrorKind, TryLockError},
+    io::ErrorKind,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     thread::sleep,
