@@ -1,0 +1,126 @@
+use super::Error;
+use std::{
+    env,
+    fs::{self, File, OpenOptions},
+    io::{ErrorKind, TryLockError},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    thread::sleep,
+    time::Duration,
+};
+
+fn state() -> Result<PathBuf, Error> {
+    let dir = env::var_os("FUNFLEET_STATE_DIR")
+        .map(PathBuf::from)
+        .or_else(|| {
+            env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+                .map(|home| PathBuf::from(home).join(".funfleet"))
+        })
+        .ok_or("set FUNFLEET_STATE_DIR")?;
+    if !dir.is_absolute() {
+        return Err("runner state directory must be absolute".into());
+    }
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(&dir)?;
+    Ok(dir)
+}
+fn lock(path: &Path) -> Result<Option<File>, Error> {
+    let file = OpenOptions::new().create(true).append(true).open(path)?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(e)) => Err(e.into()),
+    }
+}
+fn remove(path: &Path) -> Result<(), Error> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != ErrorKind::NotFound => Err(e.into()),
+        _ => Ok(()),
+    }
+}
+
+pub fn control(start: Option<PathBuf>) -> Result<(), Error> {
+    let dir = state()?;
+    let _control = lock(&dir.join("control.lock"))?.ok_or("runner control busy")?;
+    let ready = dir.join("runner.ready");
+    remove(&ready)?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(12);
+    while lock(&dir.join("runner.lock"))?.is_none() {
+        if std::time::Instant::now() > deadline {
+            if start.is_none() {
+                println!("runner draining active sessions");
+                return Ok(());
+            }
+            return Err("runner still draining active sessions; retry after they finish".into());
+        }
+        sleep(Duration::from_millis(100));
+    }
+    let Some(root) = start else {
+        println!("runner stopped");
+        return Ok(());
+    };
+    let log = dir.join("runner.log");
+    if log.symlink_metadata().is_ok_and(|m| !m.is_file()) {
+        return Err("invalid log path".into());
+    }
+    let mut options = OpenOptions::new();
+    options.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let output = options.open(&log)?;
+    let mut cmd = Command::new(env::current_exe()?);
+    cmd.args(["runner", "serve"])
+        .arg(root)
+        .stdin(Stdio::null())
+        .stdout(output.try_clone()?)
+        .stderr(output);
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x00000008 | 0x00000200);
+    }
+    let mut child = cmd.spawn()?;
+    for _ in 0..750 {
+        if child.try_wait()?.is_some() {
+            return Err(format!("runner exited; see {}", log.display()).into());
+        }
+        if ready.is_file() {
+            println!("runner started: {}", child.id());
+            return Ok(());
+        }
+        sleep(Duration::from_millis(100));
+    }
+    child.kill()?;
+    child.wait()?;
+    Err("runner startup timed out".into())
+}
+
+pub async fn serve(root: PathBuf) -> Result<(), Error> {
+    let dir = state()?;
+    let _guard = lock(&dir.join("runner.lock"))?.ok_or("runner already running")?;
+    funfleet_api::runner_control(None, false).await?;
+    funfleet_api::managed_runner(root, dir.join("runner.ready")).await
+}
+
+pub fn logs() -> Result<(), Error> {
+    let path = state()?.join("runner.log");
+    if !path.is_file() {
+        return Err("no runner log".into());
+    }
+    println!("{}", path.display());
+    Ok(())
+}

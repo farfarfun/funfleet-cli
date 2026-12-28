@@ -1,9 +1,10 @@
+mod service;
 use funfleet_api::Console;
 use std::{env, io::Read, path::PathBuf};
 
 const USAGE: &str = "funfleet hub
 funfleet runner start|start-sync <workspace>
-funfleet runner status|list
+funfleet runner status|list|stop|logs
 funfleet runner stop-session <session-id>
 funfleet doctor
 funfleet import <codex|claude> <default-workspace> <transcript.jsonl>
@@ -110,12 +111,18 @@ async fn main() -> Result<(), Error> {
         ["runner", "stop-session", id] => {
             println!("{}", funfleet_api::runner_control(Some(id), false).await?)
         }
-        ["runner", "start" | "start-sync", root] => {
+        ["runner", "stop"] => service::control(None)?,
+        ["runner", "logs"] => service::logs()?,
+        ["runner", mode @ ("start" | "start-sync" | "serve"), root] => {
             let root = PathBuf::from(root).canonicalize()?;
             if !root.is_dir() {
                 return Err("workspace must be a directory".into());
             }
-            funfleet_api::runner(root).await?;
+            match *mode {
+                "start" => service::control(Some(root))?,
+                "serve" => service::serve(root).await?,
+                _ => funfleet_api::runner(root).await?,
+            }
         }
         ["ping-peer", "--list"] | ["ping-peer", "--list", "--all"] => {
             println!("{}", Console::connect()?.list("", args.len() == 2).await?)
