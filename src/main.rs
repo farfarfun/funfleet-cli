@@ -13,6 +13,7 @@ funfleet import <codex|claude|pi> <default-workspace> <transcript.jsonl>
 funfleet mcp
 funfleet attach --socket <absolute-path> --list (Unix)
 funfleet job list <session>
+funfleet job attach <session> <key> --pid <pid> --label <label> --progress unknown|fraction|until (Linux)
 funfleet job set|update|clear <session> <key> [options]
 funfleet job run <session> <key> --label <label> --progress unknown|fraction|until [--wake-on-terminal] [--detach [--detach-log <new-file>]] -- <command> [args...]
 funfleet usage [--since 24h] [--until epoch_ms] [--json]
@@ -92,6 +93,22 @@ async fn main() -> Result<(), Error> {
                 .change_job(action, thread, key, args)
                 .await?
         ),
+        #[cfg(target_os = "linux")]
+        ["job", "attach", thread, key, rest @ ..] => {
+            let mut flags = rest.iter().copied();
+            let mut pid = None;
+            let mut options = Vec::new();
+            while let Some(flag) = flags.next() {
+                match flag {
+                    "--pid" if pid.is_none() => pid = Some(flags.next().ok_or(USAGE)?.parse()?),
+                    "--wake-on-terminal" => options.push(flag),
+                    _ => options.extend([flag, flags.next().ok_or(USAGE)?]),
+                }
+            }
+            Console::connect()?
+                .attach_job(thread, key, pid.ok_or(USAGE)?, &options)
+                .await?;
+        }
         ["job", mode @ ("run" | "supervise"), thread, key, rest @ ..] => {
             let sep = rest.iter().position(|v| *v == "--").ok_or(USAGE)?;
             let command = &rest[sep + 1..];
