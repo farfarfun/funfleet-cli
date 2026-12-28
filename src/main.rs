@@ -16,7 +16,7 @@ funfleet job list <session>
 funfleet job attach <session> <key> --pid <pid> --label <label> --progress unknown|fraction|until (Linux, macOS, Windows)
 funfleet job set|update|clear <session> <key> [options]
 funfleet job run <session> <key> --label <label> --progress unknown|fraction|until [--wake-on-terminal] [--detach [--detach-log <new-file>]] -- <command> [args...]
-funfleet usage [--since 24h] [--until epoch_ms] [--json]
+funfleet usage [--since 24h] [--until TIME] [--json] (30m, 7d, ISO date or epoch ms, up to 31 days)
 funfleet ping-peer --list [--all]
 funfleet ping-peer <session> [--wake] <message> [--delivery-mode auto|queue|steer] [--receipt hub|caller]
 funfleet search-peers <query>
@@ -62,19 +62,37 @@ async fn main() -> Result<(), Error> {
         ["resume"] => Console::connect()?.resume(None).await?,
         ["resume", id] => Console::connect()?.resume(Some(id)).await?,
         ["job", "--help"] | ["--help"] | ["-h"] => println!("{USAGE}"),
+        ["--version"] | ["-v"] => println!("{}", env!("CARGO_PKG_VERSION")),
+        ["usage", "--help" | "-h"] => println!("{USAGE}"),
         ["usage", rest @ ..] => {
+            let fail = |(code, error): (i32, Error)| -> ! {
+                eprintln!("funfleet usage: {error}");
+                std::process::exit(code)
+            };
             let mut since = None;
             let mut until = None;
+            let mut json = false;
             let mut args = rest.iter().copied();
             while let Some(arg) = args.next() {
                 match arg {
-                    "--since" => since = Some(args.next().ok_or(USAGE)?),
-                    "--until" => until = Some(args.next().ok_or(USAGE)?),
-                    "--json" => {}
-                    _ => return Err(USAGE.into()),
+                    "--since" => since = Some(args.next().unwrap_or("")),
+                    "--until" => until = Some(args.next().unwrap_or("")),
+                    "--json" => json = true,
+                    _ if arg.starts_with("--since=") => since = Some(&arg[8..]),
+                    _ if arg.starts_with("--until=") => until = Some(&arg[8..]),
+                    _ => fail((2, USAGE.into())),
                 }
             }
-            println!("{}", Console::connect()?.usage(since, until).await?);
+            let window = Console::activity_window(since, until).unwrap_or_else(|e| fail((2, e)));
+            let console = Console::connect()
+                .unwrap_or_else(|e| fail((if e.is::<env::VarError>() { 3 } else { 2 }, e)));
+            println!(
+                "{}",
+                console
+                    .activity(window, json)
+                    .await
+                    .unwrap_or_else(|e| fail(e))
+            );
         }
         ["mcp"] => funfleet_api::mcp().await?,
         ["hub", flags @ ..] if flags.iter().all(|s| matches!(*s, "--relay" | "--no-relay")) => {
