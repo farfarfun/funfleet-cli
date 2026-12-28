@@ -6,6 +6,7 @@ funfleet runner start|start-sync <workspace>
 funfleet runner status|list
 funfleet runner stop-session <session-id>
 funfleet doctor
+funfleet import <codex|claude> <default-workspace> <transcript.jsonl>
 funfleet mcp
 funfleet job list <session>
 funfleet job set|update|clear <session> <key> [options]
@@ -92,6 +93,15 @@ async fn main() -> Result<(), Error> {
                 .run_job(thread, key, label, args)
                 .await?
         }
+        ["import", agent, root, file] => println!(
+            "{}",
+            funfleet_api::import(
+                agent,
+                std::path::Path::new(root),
+                std::path::Path::new(file)
+            )
+            .await?
+        ),
         ["doctor"] => println!("{}", funfleet_api::doctor().await?),
         ["runner", action @ ("status" | "list")] => println!(
             "{}",
