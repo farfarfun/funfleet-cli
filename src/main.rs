@@ -28,7 +28,7 @@ funfleet ping-peer <session> [--wake] <message> [--delivery-mode auto|queue|stee
 funfleet search-peers [--limit N] [--] <query>
 funfleet inspect-peer <session> [--limit N]
 funfleet spawn-peer --name <title> <message> [--receipt hub|caller] (inside an authorized task)
-funfleet spawn-peer --machine <machine> [--agent <agent>] --name <title> [--parent <session>] [--dir <workspace-alias>] [--model ID] [--effort low|medium|high] [--session-type simple|worktree] <message>
+funfleet spawn-peer --machine <machine> [--agent <agent>] --name <title> [--parent <session>] [--dir <workspace-alias>] [--model ID] [--effort low|medium|high] [--session-type simple|worktree] [--wait SECONDS] <message>
 Use --message-file <path|-> instead of <message> to read a file or stdin.";
 
 type Error = Box<dyn std::error::Error>;
@@ -384,6 +384,7 @@ async fn run(args: &[&str]) -> Result<(), Error> {
         ["spawn-peer", args @ ..] => {
             let (mut machine, mut receipt, mut file, mut text) = (None, None, None, None);
             let mut options = funfleet_api::SpawnOptions::default();
+            let mut wait = None;
             let mut title = None;
             let mut args = args.iter().copied();
             let mut seen = std::collections::HashSet::new();
@@ -419,6 +420,7 @@ async fn run(args: &[&str]) -> Result<(), Error> {
                     .ok_or(USAGE)?;
                 match flag {
                     "--machine" => machine = Some(value),
+                    "--wait" => wait = Some(value),
                     "--receipt" if matches!(value, "caller" | "hub") => receipt = Some(value),
                     "--agent" => options.agent = Some(value),
                     "--name" => title = Some(value),
@@ -440,6 +442,17 @@ async fn run(args: &[&str]) -> Result<(), Error> {
             let title = title.ok_or(USAGE)?;
             let result = match machine {
                 Some(machine) if receipt.is_none() => {
+                    let env_wait = std::env::var("HAPI_WAIT_ACTIVE_SECS").ok();
+                    if let Some(value) = wait.or(env_wait.as_deref().filter(|v| !v.is_empty())) {
+                        let duration = std::time::Duration::try_from_secs_f64(
+                            value.parse().map_err(|_| USAGE)?,
+                        )
+                        .map_err(|_| USAGE)?;
+                        if duration.is_zero() {
+                            return Err(USAGE.into());
+                        }
+                        options.wait = Some(duration);
+                    }
                     Console::connect()?
                         .spawn_with_options(machine, title, &message(text, file)?, options)
                         .await?
