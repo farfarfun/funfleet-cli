@@ -71,6 +71,15 @@ async fn main() -> Result<(), Error> {
     }
 }
 
+fn peer_help(command: &str) {
+    for line in USAGE
+        .lines()
+        .filter(|line| line.split_whitespace().nth(1) == Some(command))
+    {
+        println!("{line}");
+    }
+}
+
 async fn run(args: &[&str]) -> Result<(), Error> {
     match args {
         ["set-mode", "--help" | "-h"] => println!(
@@ -270,52 +279,105 @@ async fn run(args: &[&str]) -> Result<(), Error> {
                 _ => funfleet_api::runner(root).await?,
             }
         }
-        ["ping-peer", "--list"] | ["ping-peer", "--list", "--all"] => {
+        [
+            "ping-peer" | "inspect-peer" | "search-peers" | "spawn-peer",
+            "--help" | "-h",
+        ] => {
+            peer_help(args[0]);
+        }
+        ["ping-peer", "--list"]
+        | ["ping-peer", "--list", "--all"]
+        | ["ping-peer", "--all", "--list"] => {
             println!("{}", Console::connect()?.list("", args.len() == 2).await?)
         }
-        ["search-peers", rest @ ..] => {
-            let (query, limit) = match rest {
-                ["--limit", n, "--", q] | ["--limit", n, q] | [q, "--limit", n] => (*q, n.parse()?),
-                ["--", q] | [q] => (*q, 30),
-                _ => return Err(USAGE.into()),
-            };
-            if query.trim().is_empty() {
-                return Err(USAGE.into());
-            }
-            println!(
-                "{}",
-                Console::connect()?.list_limit(query, false, limit).await?
-            );
-        }
-        ["inspect-peer", id, "--limit", n] => println!(
-            "{}",
-            Console::connect()?.inspect_limit(id, n.parse()?).await?
-        ),
-        ["inspect-peer", id] => println!("{}", Console::connect()?.inspect(id).await?),
-        ["ping-peer", id, rest @ ..] if !id.starts_with('-') => {
-            let (mut wake, mut receipt, mut mode) = (false, None, None);
-            let mut body = Vec::new();
+        [command @ ("search-peers" | "inspect-peer"), rest @ ..] => {
+            let mut words = Vec::new();
+            let mut limit = None;
             let mut args = rest.iter().copied();
             while let Some(arg) = args.next() {
-                match arg {
-                    "--wake" if !wake => wake = true,
-                    "--delivery-mode" if mode.is_none() => mode = Some(args.next().ok_or(USAGE)?),
-                    "--receipt" if receipt.is_none() => {
-                        receipt = Some(
-                            args.next()
-                                .filter(|v| matches!(*v, "hub" | "caller"))
-                                .ok_or(USAGE)?,
-                        )
+                if arg == "--" && *command == "search-peers" {
+                    words.extend(args);
+                    break;
+                }
+                if matches!(arg, "--help" | "-h") {
+                    peer_help(command);
+                    return Ok(());
+                }
+                if arg == "--limit" || arg.starts_with("--limit=") {
+                    if limit.is_some() {
+                        return Err(USAGE.into());
                     }
-                    "--message-file" => {
-                        body.push(arg);
-                        body.push(args.next().ok_or(USAGE)?);
-                    }
-                    "--wake" | "--receipt" | "--delivery-mode" => return Err(USAGE.into()),
-                    _ => body.push(arg),
+                    let value = arg
+                        .strip_prefix("--limit=")
+                        .or_else(|| args.next())
+                        .ok_or(USAGE)?;
+                    limit = Some(value.parse()?);
+                } else if arg.starts_with('-') {
+                    return Err(USAGE.into());
+                } else {
+                    words.push(arg);
                 }
             }
-            let prompt = message(&body)?;
+            let limit = limit.unwrap_or(30);
+            let query = words.join(" ");
+            if query.trim().is_empty() || (*command == "inspect-peer" && words.len() != 1) {
+                return Err(USAGE.into());
+            }
+            let console = Console::connect()?;
+            let result = if *command == "inspect-peer" {
+                console.inspect_limit(&query, limit).await?
+            } else {
+                console.list_limit(&query, false, limit).await?
+            };
+            println!("{result}");
+        }
+        ["ping-peer", rest @ ..] => {
+            let (mut wake, mut receipt, mut mode) = (false, None, None);
+            let (mut id, mut file, mut text) = (None, None, None);
+            let mut args = rest.iter().copied();
+            while let Some(arg) = args.next() {
+                if !arg.starts_with('-') {
+                    if id.is_none() {
+                        id = Some(arg);
+                    } else if text.replace(arg).is_some() {
+                        return Err(USAGE.into());
+                    }
+                    continue;
+                }
+                if arg == "--wake" && !wake {
+                    wake = true;
+                    continue;
+                }
+                if matches!(arg, "--help" | "-h") {
+                    peer_help("ping-peer");
+                    return Ok(());
+                }
+                let (flag, inline) = arg
+                    .split_once('=')
+                    .map_or((arg, None), |(k, v)| (k, Some(v)));
+                let value = inline
+                    .or_else(|| args.next())
+                    .filter(|s| !s.is_empty())
+                    .ok_or(USAGE)?;
+                match flag {
+                    "--delivery-mode"
+                        if mode.is_none() && matches!(value, "auto" | "queue" | "steer") =>
+                    {
+                        mode = Some(value)
+                    }
+                    "--receipt" if receipt.is_none() && matches!(value, "hub" | "caller") => {
+                        receipt = Some(value)
+                    }
+                    "--message-file" if file.is_none() => file = Some(value),
+                    _ => return Err(USAGE.into()),
+                }
+            }
+            let id = id.ok_or(USAGE)?;
+            let prompt = match (text, file) {
+                (Some(value), None) => message(&[value])?,
+                (None, Some(path)) => message(&["--message-file", path])?,
+                _ => return Err(USAGE.into()),
+            };
             let result = Console::connect()?
                 .deliver_receipt(id, &prompt, wake, mode.unwrap_or("auto"), receipt)
                 .await?;
