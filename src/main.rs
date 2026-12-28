@@ -18,10 +18,10 @@ funfleet job set|update|clear <session> <key> [options]
 funfleet job run <session> <key> --label <label> --progress unknown|fraction|until [--wake-on-terminal] [--detach [--detach-log <new-file>]] -- <command> [args...]
 funfleet usage [--since 24h] [--until epoch_ms] [--json]
 funfleet ping-peer --list [--all]
-funfleet ping-peer <session> [--wake] <message> [--delivery-mode auto|queue|steer] [--receipt hub]
+funfleet ping-peer <session> [--wake] <message> [--delivery-mode auto|queue|steer] [--receipt hub|caller]
 funfleet search-peers <query>
 funfleet inspect-peer <session> [--limit N]
-funfleet spawn-peer --name <title> <message> [--receipt hub] (inside an authorized task)
+funfleet spawn-peer --name <title> <message> [--receipt hub|caller] (inside an authorized task)
 funfleet spawn-peer --machine <machine> [--agent <agent>] --name <title> [--parent <session>] <message>
 Use --message-file <path|-> instead of <message> to read a file or stdin.";
 
@@ -179,14 +179,20 @@ async fn main() -> Result<(), Error> {
         ),
         ["inspect-peer", id] => println!("{}", Console::connect()?.inspect(id).await?),
         ["ping-peer", id, rest @ ..] if !id.starts_with('-') => {
-            let (mut wake, mut receipt, mut mode) = (false, false, None);
+            let (mut wake, mut receipt, mut mode) = (false, None, None);
             let mut body = Vec::new();
             let mut args = rest.iter().copied();
             while let Some(arg) = args.next() {
                 match arg {
                     "--wake" if !wake => wake = true,
                     "--delivery-mode" if mode.is_none() => mode = Some(args.next().ok_or(USAGE)?),
-                    "--receipt" if !receipt && args.next() == Some("hub") => receipt = true,
+                    "--receipt" if receipt.is_none() => {
+                        receipt = Some(
+                            args.next()
+                                .filter(|v| matches!(*v, "hub" | "caller"))
+                                .ok_or(USAGE)?,
+                        )
+                    }
                     "--message-file" => {
                         body.push(arg);
                         body.push(args.next().ok_or(USAGE)?);
@@ -197,7 +203,7 @@ async fn main() -> Result<(), Error> {
             }
             let prompt = message(&body)?;
             match Console::connect()?
-                .deliver(id, &prompt, wake, mode.unwrap_or("auto"), receipt)
+                .deliver_receipt(id, &prompt, wake, mode.unwrap_or("auto"), receipt)
                 .await
             {
                 Ok(result) => println!("{result}"),
@@ -210,13 +216,14 @@ async fn main() -> Result<(), Error> {
         }
         ["spawn-peer", "--name", title, rest @ ..] => {
             let (body, receipt) = match rest {
-                [body @ .., "--receipt", "hub"] | ["--receipt", "hub", body @ ..] => (body, true),
-                _ => (rest, false),
+                [body @ .., "--receipt", via @ ("hub" | "caller")]
+                | ["--receipt", via @ ("hub" | "caller"), body @ ..] => (body, Some(*via)),
+                _ => (rest, None),
             };
             println!(
                 "{}",
                 Console::connect()?
-                    .spawn_with_receipt(title, &message(body)?, receipt)
+                    .spawn_receipt(title, &message(body)?, receipt)
                     .await?
             );
         }
