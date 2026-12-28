@@ -13,7 +13,8 @@ funfleet import <codex|claude|pi> <default-workspace> <transcript.jsonl> [--incl
 funfleet import <codex|claude|pi> --workspace <alias> <transcript.jsonl> [--include-images] [--include-tools]
 funfleet mcp
 funfleet attach --socket <absolute-path> --list (Unix)
-funfleet attach <native-thread-id> --socket <absolute-path> (Unix, share completed text with Hub until Ctrl+C)
+funfleet attach <native-thread-id> --socket <absolute-path> [--new-view] (Unix, share completed text with Hub until Ctrl+C)
+funfleet detach <session-id> (Unix)
 funfleet job list <session>
 funfleet job attach <session> <key> --pid <pid> --label <label> --progress unknown|fraction|until (Linux, macOS, Windows)
 funfleet job set|update|clear <session> <key> [options]
@@ -65,10 +66,16 @@ async fn main() -> Result<(), Error> {
             )
         }
         #[cfg(unix)]
-        ["attach", id, "--socket", path] | ["attach", "--socket", path, id] => {
+        ["detach", id] => funfleet_api::detach_desktop(id)?,
+        #[cfg(unix)]
+        ["attach", id, "--socket", path]
+        | ["attach", "--socket", path, id]
+        | ["attach", id, "--socket", path, "--new-view"]
+        | ["attach", "--socket", path, id, "--new-view"] => {
             funfleet_api::attach_desktop(
                 std::path::Path::new(path.strip_prefix("unix://").unwrap_or(path)),
                 id,
+                args.contains(&"--new-view"),
             )
             .await?;
         }
@@ -76,7 +83,7 @@ async fn main() -> Result<(), Error> {
         ["terminal", id, "--share-tmux", pane] => Console::connect()?.share_pane(id, pane).await?,
         ["resume"] => Console::connect()?.resume(None).await?,
         ["resume", id] => Console::connect()?.resume(Some(id)).await?,
-        ["attach", "--help" | "-h"] | ["job", "--help"] | ["--help"] | ["-h"] => {
+        ["attach" | "detach", "--help" | "-h"] | ["job", "--help"] | ["--help"] | ["-h"] => {
             println!("{USAGE}")
         }
         ["--version"] | ["-v"] => println!("{}", env!("CARGO_PKG_VERSION")),
