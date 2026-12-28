@@ -84,16 +84,7 @@ pub fn control(start: Option<PathBuf>) -> Result<(), Error> {
         .stdin(Stdio::null())
         .stdout(output.try_clone()?)
         .stderr(output);
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        cmd.process_group(0);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x00000008 | 0x00000200);
-    }
+    background(&mut cmd);
     let mut child = cmd.spawn()?;
     for _ in 0..750 {
         if child.try_wait()?.is_some() {
@@ -123,5 +114,65 @@ pub fn logs() -> Result<(), Error> {
         return Err("no runner log".into());
     }
     println!("{}", path.display());
+    Ok(())
+}
+
+fn background(cmd: &mut Command) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x00000008 | 0x00000200);
+    }
+}
+
+pub fn detach(
+    thread: &str,
+    key: &str,
+    options: &[&str],
+    args: &[&str],
+    log: Option<&str>,
+) -> Result<(), Error> {
+    use std::io::Read;
+    let log = match log {
+        Some(path) => PathBuf::from(path),
+        None => state()?.join(format!("job-{}.log", std::process::id())),
+    };
+    let mut create = OpenOptions::new();
+    create.create_new(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        create.mode(0o600);
+    }
+    let output = create.open(&log)?;
+    let mut cmd = Command::new(env::current_exe()?);
+    cmd.args(["job", "supervise", thread, key])
+        .args(options)
+        .arg("--")
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(output);
+    background(&mut cmd);
+    let mut child = cmd.spawn()?;
+    let mut signal = [0; 11];
+    // Registration uses the Hub client's bounded GET and PUT requests.
+    if child
+        .stdout
+        .take()
+        .unwrap()
+        .read_exact(&mut signal)
+        .is_err()
+        || &signal != b"registered\n"
+    {
+        child.wait()?;
+        return Err(format!("registration failed, see {}", log.display()).into());
+    }
+    println!("registered supervisor {} log {}", child.id(), log.display());
     Ok(())
 }

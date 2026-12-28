@@ -14,7 +14,7 @@ funfleet mcp
 funfleet attach --socket <absolute-path> --list (Unix)
 funfleet job list <session>
 funfleet job set|update|clear <session> <key> [options]
-funfleet job run <session> <key> --label <label> --progress unknown|fraction|until [--wake-on-terminal] -- <command> [args...]
+funfleet job run <session> <key> --label <label> --progress unknown|fraction|until [--wake-on-terminal] [--detach [--detach-log <new-file>]] -- <command> [args...]
 funfleet usage [--since 24h] [--until epoch_ms] [--json]
 funfleet ping-peer --list [--all]
 funfleet ping-peer <session> [--wake] <message> [--delivery-mode auto|queue|steer] [--receipt hub]
@@ -92,11 +92,35 @@ async fn main() -> Result<(), Error> {
                 .change_job(action, thread, key, args)
                 .await?
         ),
-        ["job", "run", thread, key, rest @ ..] => {
+        ["job", mode @ ("run" | "supervise"), thread, key, rest @ ..] => {
             let sep = rest.iter().position(|v| *v == "--").ok_or(USAGE)?;
-            Console::connect()?
-                .run_with_options(thread, key, &rest[..sep], &rest[sep + 1..])
-                .await?
+            let command = &rest[sep + 1..];
+            if command.is_empty() {
+                return Err(USAGE.into());
+            }
+            let mut options = Vec::new();
+            let mut flags = rest[..sep].iter().copied();
+            let mut detach = false;
+            let mut log = None;
+            while let Some(flag) = flags.next() {
+                match flag {
+                    "--detach" if !detach && *mode == "run" => detach = true,
+                    "--detach-log" if log.is_none() => log = Some(flags.next().ok_or(USAGE)?),
+                    "--detach" | "--detach-log" => return Err(USAGE.into()),
+                    "--wake-on-terminal" => options.push(flag),
+                    _ => options.extend([flag, flags.next().ok_or(USAGE)?]),
+                }
+            }
+            if detach {
+                service::detach(thread, key, &options, command, log)?;
+            } else {
+                if log.is_some() {
+                    return Err(USAGE.into());
+                }
+                Console::connect()?
+                    .supervise_job(thread, key, &options, command, *mode == "supervise")
+                    .await?;
+            }
         }
         ["import", agent, root, file] => println!(
             "{}",
