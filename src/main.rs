@@ -33,12 +33,12 @@ Use --message-file <path|-> instead of <message> to read a file or stdin.";
 
 type Error = Box<dyn std::error::Error>;
 
-fn message(args: &[&str]) -> Result<String, Error> {
+fn message(value: Option<&str>, file: Option<&str>) -> Result<String, Error> {
     let mut text = String::new();
-    match args {
-        [value] => text.push_str(value),
-        ["--message-file", path] => {
-            let input: Box<dyn Read> = if *path == "-" {
+    match (value, file) {
+        (Some(value), None) => text.push_str(value),
+        (None, Some(path)) => {
+            let input: Box<dyn Read> = if path == "-" {
                 Box::new(std::io::stdin())
             } else {
                 Box::new(std::fs::File::open(path)?)
@@ -61,11 +61,15 @@ async fn main() -> Result<(), Error> {
         Err(error)
             if matches!(
                 args.first().copied(),
-                Some("set-mode" | "inspect-peer" | "ping-peer" | "search-peers")
+                Some("set-mode" | "inspect-peer" | "ping-peer" | "search-peers" | "spawn-peer")
             ) =>
         {
             eprintln!("funfleet {}: {error}", args[0]);
-            std::process::exit(Console::peer_exit_code(error.as_ref()));
+            std::process::exit(if args[0] == "spawn-peer" {
+                Console::spawn_exit_code(error.as_ref())
+            } else {
+                Console::peer_exit_code(error.as_ref())
+            });
         }
         result => result,
     }
@@ -373,49 +377,51 @@ async fn run(args: &[&str]) -> Result<(), Error> {
                 }
             }
             let id = id.ok_or(USAGE)?;
-            let prompt = match (text, file) {
-                (Some(value), None) => message(&[value])?,
-                (None, Some(path)) => message(&["--message-file", path])?,
-                _ => return Err(USAGE.into()),
-            };
+            let prompt = message(text, file)?;
             let result = Console::connect()?
                 .deliver_receipt(id, &prompt, wake, mode.unwrap_or("auto"), receipt)
                 .await?;
             println!("{result}");
         }
-        ["spawn-peer", "--name", title, rest @ ..] => {
-            let (body, receipt) = match rest {
-                [body @ .., "--receipt", via @ ("hub" | "caller")]
-                | ["--receipt", via @ ("hub" | "caller"), body @ ..] => (body, Some(*via)),
-                _ => (rest, None),
-            };
-            println!(
-                "{}",
-                Console::connect()?
-                    .spawn_receipt(title, &message(body)?, receipt)
-                    .await?
-            );
-        }
-        ["spawn-peer", "--machine", machine, args @ ..] => {
+        ["spawn-peer", args @ ..] => {
+            let (mut machine, mut receipt, mut file, mut text) = (None, None, None, None);
             let mut options = funfleet_api::SpawnOptions::default();
             let mut title = None;
-            let mut body = Vec::new();
             let mut args = args.iter().copied();
             let mut seen = std::collections::HashSet::new();
-            while let Some(flag) = args.next() {
-                if flag == "--" {
-                    body.extend(args);
-                    break;
+            while let Some(arg) = args.next() {
+                if matches!(arg, "--help" | "-h") {
+                    peer_help("spawn-peer");
+                    return Ok(());
                 }
-                if !flag.starts_with("--") {
-                    body.push(flag);
+                if arg == "--" || !arg.starts_with('-') {
+                    let literal = if arg == "--" {
+                        let last = args.next().ok_or(USAGE)?;
+                        if args.next().is_some() {
+                            return Err(USAGE.into());
+                        }
+                        last
+                    } else {
+                        arg
+                    };
+                    if text.replace(literal).is_some() {
+                        return Err(USAGE.into());
+                    }
                     continue;
                 }
+                let (flag, inline) = arg
+                    .split_once('=')
+                    .map_or((arg, None), |(k, v)| (k, Some(v)));
                 if !seen.insert(flag) {
                     return Err(USAGE.into());
                 }
-                let value = args.next().ok_or(USAGE)?;
+                let value = inline
+                    .or_else(|| args.next())
+                    .filter(|s| !s.is_empty())
+                    .ok_or(USAGE)?;
                 match flag {
+                    "--machine" => machine = Some(value),
+                    "--receipt" if matches!(value, "caller" | "hub") => receipt = Some(value),
                     "--agent" => options.agent = Some(value),
                     "--name" => title = Some(value),
                     "--parent" => options.parent = Some(value),
@@ -429,16 +435,28 @@ async fn run(args: &[&str]) -> Result<(), Error> {
                             _ => return Err(USAGE.into()),
                         }
                     }
-                    "--message-file" => body.extend([flag, value]),
+                    "--message-file" => file = Some(value),
                     _ => return Err(USAGE.into()),
                 }
             }
-            println!(
-                "{}",
-                Console::connect()?
-                    .spawn_with_options(machine, title.ok_or(USAGE)?, &message(&body)?, options)
-                    .await?
-            );
+            let title = title.ok_or(USAGE)?;
+            let result = match machine {
+                Some(machine) if receipt.is_none() => {
+                    Console::connect()?
+                        .spawn_with_options(machine, title, &message(text, file)?, options)
+                        .await?
+                }
+                None if seen
+                    .iter()
+                    .all(|k| matches!(*k, "--name" | "--receipt" | "--message-file")) =>
+                {
+                    Console::connect()?
+                        .spawn_receipt(title, &message(text, file)?, receipt)
+                        .await?
+                }
+                _ => return Err(USAGE.into()),
+            };
+            println!("{result}");
         }
         _ => return Err(USAGE.into()),
     }
