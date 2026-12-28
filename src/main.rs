@@ -8,7 +8,7 @@ funfleet ping-peer --list [--all]
 funfleet ping-peer <session> [--wake] <message>
 funfleet search-peers <query>
 funfleet inspect-peer <session>
-funfleet spawn-peer --machine <machine> --agent <agent> --name <title> <message>
+funfleet spawn-peer --machine <machine> --agent <agent> --name <title> [--parent <session>] <message>
 Use --message-file <path|-> instead of <message> to read a file or stdin.";
 
 type Error = Box<dyn std::error::Error>;
@@ -81,10 +81,14 @@ async fn main() -> Result<(), Error> {
             title,
             rest @ ..,
         ] => {
+            let (parent, rest) = match rest {
+                ["--parent", id, tail @ ..] => (Some(*id), tail),
+                _ => (None, rest),
+            };
             println!(
                 "{}",
                 Console::connect()?
-                    .spawn(machine, agent, title, &message(rest)?)
+                    .spawn(machine, agent, title, parent, &message(rest)?)
                     .await?
             );
         }
