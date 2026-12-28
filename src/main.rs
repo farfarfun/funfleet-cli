@@ -8,7 +8,7 @@ funfleet runner status|list|stop|logs
 funfleet runner stop-session <session-id>
 funfleet doctor
 funfleet resume [session]
-funfleet terminal <session> --share-tmux <pane-id> (read-only, Unix)
+funfleet terminal <session> --share-tmux <pane-id> [--color] (read-only, Unix)
 funfleet import <codex|claude|pi> <default-workspace> <transcript.jsonl> [--include-images] [--include-tools]
 funfleet import <codex|claude|pi> --workspace <alias> <transcript.jsonl> [--include-images] [--include-tools]
 funfleet import opencode <default-workspace|--workspace alias> <opencode.db> --session <ses_id> [--include-tools]
@@ -130,6 +130,12 @@ async fn run(args: &[&str]) -> Result<(), Error> {
                 args.contains(&"--new-view"),
             )
             .await?;
+        }
+        #[cfg(unix)]
+        ["terminal", id, "--share-tmux", pane, "--color"] => {
+            Console::connect()?
+                .share_pane_options(id, pane, true)
+                .await?
         }
         #[cfg(unix)]
         ["terminal", id, "--share-tmux", pane] => Console::connect()?.share_pane(id, pane).await?,
