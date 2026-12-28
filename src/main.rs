@@ -11,7 +11,7 @@ funfleet resume [session]
 funfleet terminal <session> --share-tmux <pane-id> (read-only, Unix)
 funfleet import <codex|claude|pi> <default-workspace> <transcript.jsonl> [--include-images] [--include-tools]
 funfleet import <codex|claude|pi> --workspace <alias> <transcript.jsonl> [--include-images] [--include-tools]
-funfleet import opencode <default-workspace|--workspace alias> <opencode.db> --session <ses_id>
+funfleet import opencode <default-workspace|--workspace alias> <opencode.db> --session <ses_id> [--include-tools]
 funfleet mcp
 funfleet attach --socket <absolute-path> --list (Unix)
 funfleet attach <native-thread-id> --socket <absolute-path> [--new-view] (Unix, share completed text with Hub until Ctrl+C)
