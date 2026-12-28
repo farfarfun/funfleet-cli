@@ -28,7 +28,7 @@ funfleet ping-peer <session> [--wake] <message> [--delivery-mode auto|queue|stee
 funfleet search-peers [--limit N] [--] <query>
 funfleet inspect-peer <session> [--limit N]
 funfleet spawn-peer --name <title> <message> [--receipt hub|caller] (inside an authorized task)
-funfleet spawn-peer --machine <machine> [--agent <agent>] --name <title> [--parent <session>] [--dir <workspace-alias>] [--model ID] [--effort low|medium|high] [--session-type simple|worktree] [--wait SECONDS] <message>
+funfleet spawn-peer --machine <machine> [--agent <agent>] --name <title> [--parent <session>] [--dir <workspace-alias>] [--model ID] [--effort low|medium|high] [--session-type simple|worktree] [--permission-mode default|plan] [--wait SECONDS] <message>
 Use --message-file <path|-> instead of <message> to read a file or stdin.";
 
 type Error = Box<dyn std::error::Error>;
@@ -421,6 +421,9 @@ async fn run(args: &[&str]) -> Result<(), Error> {
                 match flag {
                     "--machine" => machine = Some(value),
                     "--wait" => wait = Some(value),
+                    "--permission-mode" if matches!(value, "default" | "plan") => {
+                        options.permission_mode = Some(value)
+                    }
                     "--receipt" if matches!(value, "caller" | "hub") => receipt = Some(value),
                     "--agent" => options.agent = Some(value),
                     "--name" => title = Some(value),
