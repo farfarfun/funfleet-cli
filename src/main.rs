@@ -8,6 +8,7 @@ funfleet runner status|list|stop|logs
 funfleet runner stop-session <session-id>
 funfleet doctor
 funfleet resume [session]
+funfleet terminal <session> --share-tmux <pane-id> (read-only, Unix)
 funfleet import <codex|claude|pi> <default-workspace> <transcript.jsonl>
 funfleet mcp
 funfleet attach --socket <absolute-path> --list (Unix)
@@ -55,6 +56,8 @@ async fn main() -> Result<(), Error> {
             "{}",
             funfleet_api::desktop_threads(std::path::Path::new(path)).await?
         ),
+        #[cfg(unix)]
+        ["terminal", id, "--share-tmux", pane] => Console::connect()?.share_pane(id, pane).await?,
         ["resume"] => Console::connect()?.resume(None).await?,
         ["resume", id] => Console::connect()?.resume(Some(id)).await?,
         ["--help"] | ["-h"] => println!("{USAGE}"),
