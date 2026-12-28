@@ -9,6 +9,7 @@ funfleet runner stop-session <session-id>
 funfleet doctor
 funfleet resume [session]
 funfleet terminal <session> --share-tmux <pane-id> [--color] [--allow-input] (Unix, read-only by default; input allows commands for 15 minutes)
+funfleet terminal <session> --new-tmux --allow-input (Unix, create /bin/sh in current directory)
 funfleet import <codex|claude|pi> <default-workspace> <transcript.jsonl> [--include-images] [--include-tools]
 funfleet import <codex|claude|pi> --workspace <alias> <transcript.jsonl> [--include-images] [--include-tools]
 funfleet import opencode <default-workspace|--workspace alias> <opencode.db> --session <ses_id> [--include-tools]
@@ -141,6 +142,10 @@ async fn run(args: &[&str]) -> Result<(), Error> {
                 args.contains(&"--new-view"),
             )
             .await?;
+        }
+        #[cfg(unix)]
+        ["terminal", id, "--new-tmux", "--allow-input"] => {
+            Console::connect()?.new_terminal(id).await?
         }
         #[cfg(unix)]
         ["terminal", id, "--share-tmux", pane, "--allow-input"]
