@@ -9,6 +9,7 @@ funfleet runner stop-session <session-id>
 funfleet doctor
 funfleet import <codex|claude|pi> <default-workspace> <transcript.jsonl>
 funfleet mcp
+funfleet attach --socket <absolute-path> --list (Unix)
 funfleet job list <session>
 funfleet job set|update|clear <session> <key> [options]
 funfleet job run <session> <key> --label <label> --progress unknown -- <command> [args...]
@@ -48,6 +49,11 @@ async fn main() -> Result<(), Error> {
     let args: Vec<_> = env::args().skip(1).collect();
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
+        #[cfg(unix)]
+        ["attach", "--socket", path, "--list"] => println!(
+            "{}",
+            funfleet_api::desktop_threads(std::path::Path::new(path)).await?
+        ),
         ["--help"] | ["-h"] => println!("{USAGE}"),
         ["usage", rest @ ..] => {
             let mut since = None;
