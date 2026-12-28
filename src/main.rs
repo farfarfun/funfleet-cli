@@ -22,7 +22,7 @@ funfleet ping-peer <session> [--wake] <message> [--delivery-mode auto|queue|stee
 funfleet search-peers [--limit N] [--] <query>
 funfleet inspect-peer <session> [--limit N]
 funfleet spawn-peer --name <title> <message> [--receipt hub|caller] (inside an authorized task)
-funfleet spawn-peer --machine <machine> [--agent <agent>] --name <title> [--parent <session>] <message>
+funfleet spawn-peer --machine <machine> [--agent <agent>] --name <title> [--parent <session>] [--dir <workspace-alias>] [--model ID] [--effort low|medium|high] [--session-type simple|worktree] <message>
 Use --message-file <path|-> instead of <message> to read a file or stdin.";
 
 type Error = Box<dyn std::error::Error>;
@@ -259,19 +259,46 @@ async fn main() -> Result<(), Error> {
             );
         }
         ["spawn-peer", "--machine", machine, args @ ..] => {
-            let (agent, title, rest) = match args {
-                ["--agent", agent, "--name", title, rest @ ..] => (Some(*agent), title, rest),
-                ["--name", title, rest @ ..] => (None, title, rest),
-                _ => return Err(USAGE.into()),
-            };
-            let (parent, rest) = match rest {
-                ["--parent", id, tail @ ..] => (Some(*id), tail),
-                _ => (None, rest),
-            };
+            let mut options = funfleet_api::SpawnOptions::default();
+            let mut title = None;
+            let mut body = Vec::new();
+            let mut args = args.iter().copied();
+            let mut seen = std::collections::HashSet::new();
+            while let Some(flag) = args.next() {
+                if flag == "--" {
+                    body.extend(args);
+                    break;
+                }
+                if !flag.starts_with("--") {
+                    body.push(flag);
+                    continue;
+                }
+                if !seen.insert(flag) {
+                    return Err(USAGE.into());
+                }
+                let value = args.next().ok_or(USAGE)?;
+                match flag {
+                    "--agent" => options.agent = Some(value),
+                    "--name" => title = Some(value),
+                    "--parent" => options.parent = Some(value),
+                    "--dir" => options.workspace = Some(value),
+                    "--model" => options.model = Some(value),
+                    "--effort" => options.effort = Some(value),
+                    "--session-type" => {
+                        options.worktree = match value {
+                            "simple" => false,
+                            "worktree" => true,
+                            _ => return Err(USAGE.into()),
+                        }
+                    }
+                    "--message-file" => body.extend([flag, value]),
+                    _ => return Err(USAGE.into()),
+                }
+            }
             println!(
                 "{}",
                 Console::connect()?
-                    .spawn(machine, agent, title, parent, &message(rest)?)
+                    .spawn_with_options(machine, title.ok_or(USAGE)?, &message(&body)?, options)
                     .await?
             );
         }
