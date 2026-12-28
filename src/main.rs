@@ -6,6 +6,8 @@ funfleet runner start|start-sync <workspace>
 funfleet runner status|list
 funfleet runner stop-session <session-id>
 funfleet doctor
+funfleet job list <session>
+funfleet job run <session> <key> --label <label> --progress unknown -- <command> [args...]
 funfleet usage [--since 24h] [--until epoch_ms] [--json]
 funfleet ping-peer --list [--all]
 funfleet ping-peer <session> [--wake] <message>
@@ -57,6 +59,23 @@ async fn main() -> Result<(), Error> {
             println!("{}", Console::connect()?.usage(since, until).await?);
         }
         ["hub"] => funfleet_api::hub().await?,
+        ["job", "list", thread] => println!("{}", Console::connect()?.list_jobs(thread).await?),
+        [
+            "job",
+            "run",
+            thread,
+            key,
+            "--label",
+            label,
+            "--progress",
+            "unknown",
+            "--",
+            args @ ..,
+        ] => {
+            Console::connect()?
+                .run_job(thread, key, label, args)
+                .await?
+        }
         ["doctor"] => println!("{}", funfleet_api::doctor().await?),
         ["runner", action @ ("status" | "list")] => println!(
             "{}",
