@@ -7,6 +7,7 @@ funfleet runner status|list
 funfleet runner stop-session <session-id>
 funfleet doctor
 funfleet job list <session>
+funfleet job set|update|clear <session> <key> [options]
 funfleet job run <session> <key> --label <label> --progress unknown -- <command> [args...]
 funfleet usage [--since 24h] [--until epoch_ms] [--json]
 funfleet ping-peer --list [--all]
@@ -60,6 +61,18 @@ async fn main() -> Result<(), Error> {
         }
         ["hub"] => funfleet_api::hub().await?,
         ["job", "list", thread] => println!("{}", Console::connect()?.list_jobs(thread).await?),
+        [
+            "job",
+            action @ ("set" | "update" | "clear"),
+            thread,
+            key,
+            args @ ..,
+        ] => println!(
+            "{}",
+            Console::connect()?
+                .change_job(action, thread, key, args)
+                .await?
+        ),
         [
             "job",
             "run",
