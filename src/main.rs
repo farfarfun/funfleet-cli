@@ -61,7 +61,7 @@ async fn main() -> Result<(), Error> {
         ["terminal", id, "--share-tmux", pane] => Console::connect()?.share_pane(id, pane).await?,
         ["resume"] => Console::connect()?.resume(None).await?,
         ["resume", id] => Console::connect()?.resume(Some(id)).await?,
-        ["--help"] | ["-h"] => println!("{USAGE}"),
+        ["job", "--help"] | ["--help"] | ["-h"] => println!("{USAGE}"),
         ["usage", rest @ ..] => {
             let mut since = None;
             let mut until = None;

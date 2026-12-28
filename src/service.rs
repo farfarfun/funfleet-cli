@@ -137,7 +137,7 @@ pub fn detach(
     args: &[&str],
     log: Option<&str>,
 ) -> Result<(), Error> {
-    use std::io::Read;
+    use std::io::{Read, Write};
     let log = match log {
         Some(path) => PathBuf::from(path),
         None => state()?.join(format!("job-{}.log", std::process::id())),
@@ -155,7 +155,7 @@ pub fn detach(
         .args(options)
         .arg("--")
         .args(args)
-        .stdin(Stdio::null())
+        .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(output);
     background(&mut cmd);
@@ -169,7 +169,9 @@ pub fn detach(
         .read_exact(&mut signal)
         .is_err()
         || &signal != b"registered\n"
+        || child.stdin.take().unwrap().write_all(b"start\n").is_err()
     {
+        drop(child.stdin.take());
         child.wait()?;
         return Err(format!("registration failed, see {}", log.display()).into());
     }
