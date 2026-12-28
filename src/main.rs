@@ -19,7 +19,7 @@ funfleet job run <session> <key> --label <label> --progress unknown|fraction|unt
 funfleet usage [--since 24h] [--until TIME] [--json] (30m, 7d, ISO date or epoch ms, up to 31 days)
 funfleet ping-peer --list [--all]
 funfleet ping-peer <session> [--wake] <message> [--delivery-mode auto|queue|steer] [--receipt hub|caller]
-funfleet search-peers <query>
+funfleet search-peers [--limit N] [--] <query>
 funfleet inspect-peer <session> [--limit N]
 funfleet spawn-peer --name <title> <message> [--receipt hub|caller] (inside an authorized task)
 funfleet spawn-peer --machine <machine> [--agent <agent>] --name <title> [--parent <session>] <message>
@@ -190,7 +190,20 @@ async fn main() -> Result<(), Error> {
         ["ping-peer", "--list"] | ["ping-peer", "--list", "--all"] => {
             println!("{}", Console::connect()?.list("", args.len() == 2).await?)
         }
-        ["search-peers", query] => println!("{}", Console::connect()?.list(query, false).await?),
+        ["search-peers", rest @ ..] => {
+            let (query, limit) = match rest {
+                ["--limit", n, "--", q] | ["--limit", n, q] | [q, "--limit", n] => (*q, n.parse()?),
+                ["--", q] | [q] => (*q, 30),
+                _ => return Err(USAGE.into()),
+            };
+            if query.trim().is_empty() {
+                return Err(USAGE.into());
+            }
+            println!(
+                "{}",
+                Console::connect()?.list_limit(query, false, limit).await?
+            );
+        }
         ["inspect-peer", id, "--limit", n] => println!(
             "{}",
             Console::connect()?.inspect_limit(id, n.parse()?).await?
