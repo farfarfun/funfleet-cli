@@ -10,6 +10,7 @@ funfleet doctor
 funfleet resume [session]
 funfleet terminal <session> --share-tmux <pane-id> (read-only, Unix)
 funfleet import <codex|claude|pi> <default-workspace> <transcript.jsonl>
+funfleet import <codex|claude|pi> --workspace <alias> <transcript.jsonl>
 funfleet mcp
 funfleet attach --socket <absolute-path> --list (Unix)
 funfleet job list <session>
@@ -157,6 +158,10 @@ async fn main() -> Result<(), Error> {
                     .await?;
             }
         }
+        ["import", agent, "--workspace", alias, file] => println!(
+            "{}",
+            funfleet_api::import_workspace(agent, alias, std::path::Path::new(file)).await?
+        ),
         ["import", agent, root, file] => println!(
             "{}",
             funfleet_api::import(
