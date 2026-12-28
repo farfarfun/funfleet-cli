@@ -13,6 +13,7 @@ funfleet import <codex|claude|pi> <default-workspace> <transcript.jsonl> [--incl
 funfleet import <codex|claude|pi> --workspace <alias> <transcript.jsonl> [--include-images] [--include-tools]
 funfleet import opencode <default-workspace|--workspace alias> <opencode.db> --session <ses_id> [--include-tools]
 funfleet mcp
+funfleet link-pr <url|owner/repo#N> (inside a running task)
 funfleet attach --socket <absolute-path> --list (Unix)
 funfleet attach <native-thread-id> --socket <absolute-path> [--new-view] (Unix, share completed text with Hub until Ctrl+C)
 funfleet detach <session-id> (Unix)
@@ -56,6 +57,20 @@ async fn main() -> Result<(), Error> {
     let args: Vec<_> = env::args().skip(1).collect();
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
+        ["link-pr", "--help" | "-h"] => println!("Usage: funfleet link-pr <url|owner/repo#N>"),
+        ["link-pr", input]
+            if env::var_os("FUNFLEET_PEER_TOKEN").is_some()
+                && funfleet_api::github_pr(input).is_some() =>
+        {
+            let (repo, number) = funfleet_api::github_pr(input).unwrap();
+            let id = Console::connect()?.link_pr(input).await?;
+            println!("Linked {repo}#{number} to session {id}");
+        }
+        ["link-pr", ..] => {
+            eprintln!("Usage: funfleet link-pr <url|owner/repo#N> inside a running task");
+            std::process::exit(2)
+        }
+
         #[cfg(unix)]
         ["attach", "--socket", path, "--list"] | ["attach", "--list", "--socket", path] => {
             println!(
