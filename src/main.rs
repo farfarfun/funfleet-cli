@@ -13,6 +13,7 @@ funfleet import <codex|claude|pi> <default-workspace> <transcript.jsonl> [--incl
 funfleet import <codex|claude|pi> --workspace <alias> <transcript.jsonl> [--include-images] [--include-tools]
 funfleet mcp
 funfleet attach --socket <absolute-path> --list (Unix)
+funfleet attach <native-thread-id> --socket <absolute-path> (Unix, share completed text with Hub until Ctrl+C)
 funfleet job list <session>
 funfleet job attach <session> <key> --pid <pid> --label <label> --progress unknown|fraction|until (Linux, macOS, Windows)
 funfleet job set|update|clear <session> <key> [options]
@@ -54,15 +55,30 @@ async fn main() -> Result<(), Error> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
         #[cfg(unix)]
-        ["attach", "--socket", path, "--list"] => println!(
-            "{}",
-            funfleet_api::desktop_threads(std::path::Path::new(path)).await?
-        ),
+        ["attach", "--socket", path, "--list"] | ["attach", "--list", "--socket", path] => {
+            println!(
+                "{}",
+                funfleet_api::desktop_threads(std::path::Path::new(
+                    path.strip_prefix("unix://").unwrap_or(path)
+                ))
+                .await?
+            )
+        }
+        #[cfg(unix)]
+        ["attach", id, "--socket", path] | ["attach", "--socket", path, id] => {
+            funfleet_api::attach_desktop(
+                std::path::Path::new(path.strip_prefix("unix://").unwrap_or(path)),
+                id,
+            )
+            .await?;
+        }
         #[cfg(unix)]
         ["terminal", id, "--share-tmux", pane] => Console::connect()?.share_pane(id, pane).await?,
         ["resume"] => Console::connect()?.resume(None).await?,
         ["resume", id] => Console::connect()?.resume(Some(id)).await?,
-        ["job", "--help"] | ["--help"] | ["-h"] => println!("{USAGE}"),
+        ["attach", "--help" | "-h"] | ["job", "--help"] | ["--help"] | ["-h"] => {
+            println!("{USAGE}")
+        }
         ["--version"] | ["-v"] => println!("{}", env!("CARGO_PKG_VERSION")),
         ["usage", "--help" | "-h"] => println!("{USAGE}"),
         ["usage", rest @ ..] => {
