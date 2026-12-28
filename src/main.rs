@@ -6,6 +6,7 @@ funfleet runner start|start-sync <workspace>
 funfleet runner status|list
 funfleet runner stop-session <session-id>
 funfleet doctor
+funfleet mcp
 funfleet job list <session>
 funfleet job set|update|clear <session> <key> [options]
 funfleet job run <session> <key> --label <label> --progress unknown -- <command> [args...]
@@ -59,6 +60,7 @@ async fn main() -> Result<(), Error> {
             }
             println!("{}", Console::connect()?.usage(since, until).await?);
         }
+        ["mcp"] => funfleet_api::mcp().await?,
         ["hub"] => funfleet_api::hub().await?,
         ["job", "list", thread] => println!("{}", Console::connect()?.list_jobs(thread).await?),
         [
