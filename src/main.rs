@@ -13,7 +13,7 @@ funfleet import <codex|claude|pi> <default-workspace> <transcript.jsonl>
 funfleet mcp
 funfleet attach --socket <absolute-path> --list (Unix)
 funfleet job list <session>
-funfleet job attach <session> <key> --pid <pid> --label <label> --progress unknown|fraction|until (Linux)
+funfleet job attach <session> <key> --pid <pid> --label <label> --progress unknown|fraction|until (Linux, macOS, Windows)
 funfleet job set|update|clear <session> <key> [options]
 funfleet job run <session> <key> --label <label> --progress unknown|fraction|until [--wake-on-terminal] [--detach [--detach-log <new-file>]] -- <command> [args...]
 funfleet usage [--since 24h] [--until epoch_ms] [--json]
@@ -93,7 +93,7 @@ async fn main() -> Result<(), Error> {
                 .change_job(action, thread, key, args)
                 .await?
         ),
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         ["job", "attach", thread, key, rest @ ..] => {
             let mut flags = rest.iter().copied();
             let mut pid = None;
