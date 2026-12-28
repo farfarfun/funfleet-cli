@@ -46,7 +46,7 @@ fn remove(path: &Path) -> Result<(), Error> {
     }
 }
 
-pub fn control(start: Option<PathBuf>) -> Result<(), Error> {
+pub fn control(start: Option<(PathBuf, Option<Vec<PathBuf>>)>) -> Result<(), Error> {
     let dir = state()?;
     let _control = lock(&dir.join("control.lock"))?.ok_or("runner control busy")?;
     let ready = dir.join("runner.ready");
@@ -62,7 +62,7 @@ pub fn control(start: Option<PathBuf>) -> Result<(), Error> {
         }
         sleep(Duration::from_millis(100));
     }
-    let Some(root) = start else {
+    let Some((root, extra)) = start else {
         println!("runner stopped");
         return Ok(());
     };
@@ -79,9 +79,15 @@ pub fn control(start: Option<PathBuf>) -> Result<(), Error> {
     }
     let output = options.open(&log)?;
     let mut cmd = Command::new(env::current_exe()?);
-    cmd.args(["runner", "serve"])
-        .arg(root)
-        .stdin(Stdio::null())
+    cmd.args(["runner", "serve"]);
+    if let Some(paths) = extra {
+        for path in std::iter::once(root).chain(paths) {
+            cmd.arg("--workspace-root").arg(path);
+        }
+    } else {
+        cmd.arg(root);
+    }
+    cmd.stdin(Stdio::null())
         .stdout(output.try_clone()?)
         .stderr(output);
     background(&mut cmd);
@@ -101,11 +107,11 @@ pub fn control(start: Option<PathBuf>) -> Result<(), Error> {
     Err("runner startup timed out".into())
 }
 
-pub async fn serve(root: PathBuf) -> Result<(), Error> {
+pub async fn serve(root: PathBuf, extra: Option<Vec<PathBuf>>) -> Result<(), Error> {
     let dir = state()?;
     let _guard = lock(&dir.join("runner.lock"))?.ok_or("runner already running")?;
     funfleet_api::runner_control(None, false).await?;
-    funfleet_api::managed_runner(root, dir.join("runner.ready")).await
+    funfleet_api::runner_with_roots(root, extra, Some(dir.join("runner.ready"))).await
 }
 
 pub fn logs() -> Result<(), Error> {

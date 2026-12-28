@@ -4,6 +4,7 @@ use std::{env, io::Read, path::PathBuf};
 
 const USAGE: &str = "funfleet hub [--relay|--no-relay]
 funfleet runner start|start-sync <workspace>
+funfleet runner start|start-sync --workspace-root <path> [--workspace-root <path> ...]
 funfleet runner status|list|stop|logs
 funfleet runner stop-session <session-id>
 funfleet doctor
@@ -76,13 +77,59 @@ async fn main() -> Result<(), Error> {
     }
 }
 
-fn peer_help(command: &str) {
+fn command_help(command: &str) {
     for line in USAGE
         .lines()
         .filter(|line| line.split_whitespace().nth(1) == Some(command))
     {
         println!("{line}");
     }
+}
+
+fn workspace(path: impl AsRef<std::path::Path>) -> Result<PathBuf, Error> {
+    let path = path.as_ref().canonicalize()?;
+    if !path.is_dir() {
+        return Err("workspace must be a directory".into());
+    }
+    Ok(path)
+}
+
+fn runner_paths(args: &[&str]) -> Result<(PathBuf, Option<Vec<PathBuf>>), Error> {
+    if let [path] = args
+        && !path.starts_with("--")
+    {
+        return Ok((workspace(*path)?, None));
+    }
+    let mut roots = Vec::new();
+    let mut args = args.iter().copied();
+    while let Some(arg) = args.next() {
+        let value = if arg == "--workspace-root" {
+            args.next().filter(|v| !v.starts_with("--"))
+        } else {
+            arg.strip_prefix("--workspace-root=")
+        };
+        let raw = value
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or("--workspace-root requires a path")?;
+        let path = if raw == "~" || raw.starts_with("~/") {
+            let mut home = env::home_dir().ok_or("home directory unavailable")?;
+            home.push(raw.trim_start_matches('~').trim_start_matches('/'));
+            workspace(home)?
+        } else {
+            workspace(raw)?
+        };
+        if !roots.contains(&path) {
+            if roots.len() == 64 {
+                return Err("too many workspace roots".into());
+            }
+            roots.push(path);
+        }
+    }
+    if roots.is_empty() {
+        return Err("provide 1 to 64 workspace roots".into());
+    }
+    Ok((roots.remove(0), Some(roots)))
 }
 
 async fn run(args: &[&str]) -> Result<(), Error> {
@@ -177,9 +224,16 @@ async fn run(args: &[&str]) -> Result<(), Error> {
         }
         #[cfg(unix)]
         ["terminal", id, "--share-tmux", pane] => Console::connect()?.share_pane(id, pane).await?,
+        [
+            cmd @ ("runner" | "doctor" | "terminal" | "import" | "hub" | "mcp" | "job" | "resume"),
+            "--help" | "-h",
+        ] => command_help(cmd),
+        ["resume", id] if id.starts_with('-') => {
+            return Err("unexpected resume flag; see funfleet resume --help".into());
+        }
         ["resume"] => Console::connect()?.resume(None).await?,
         ["resume", id] => Console::connect()?.resume(Some(id)).await?,
-        ["attach" | "detach", "--help" | "-h"] | ["job", "--help"] | ["--help"] | ["-h"] => {
+        ["attach" | "detach", "--help" | "-h"] | ["--help"] | ["-h"] => {
             println!("{USAGE}")
         }
         ["--version"] | ["-v"] => println!("{}", env!("CARGO_PKG_VERSION")),
@@ -297,22 +351,23 @@ async fn run(args: &[&str]) -> Result<(), Error> {
         }
         ["runner", "stop"] => service::control(None)?,
         ["runner", "logs"] => service::logs()?,
-        ["runner", mode @ ("start" | "start-sync" | "serve"), root] => {
-            let root = PathBuf::from(root).canonicalize()?;
-            if !root.is_dir() {
-                return Err("workspace must be a directory".into());
-            }
+        [
+            "runner",
+            mode @ ("start" | "start-sync" | "serve"),
+            args @ ..,
+        ] => {
+            let (root, extra) = runner_paths(args)?;
             match *mode {
-                "start" => service::control(Some(root))?,
-                "serve" => service::serve(root).await?,
-                _ => funfleet_api::runner(root).await?,
+                "start" => service::control(Some((root, extra)))?,
+                "serve" => service::serve(root, extra).await?,
+                _ => funfleet_api::runner_with_roots(root, extra, None).await?,
             }
         }
         [
             "ping-peer" | "inspect-peer" | "search-peers" | "spawn-peer",
             "--help" | "-h",
         ] => {
-            peer_help(args[0]);
+            command_help(args[0]);
         }
         ["ping-peer", "--list"]
         | ["ping-peer", "--list", "--all"]
@@ -329,7 +384,7 @@ async fn run(args: &[&str]) -> Result<(), Error> {
                     break;
                 }
                 if matches!(arg, "--help" | "-h") {
-                    peer_help(command);
+                    command_help(command);
                     return Ok(());
                 }
                 if arg == "--limit" || arg.starts_with("--limit=") {
@@ -378,7 +433,7 @@ async fn run(args: &[&str]) -> Result<(), Error> {
                     continue;
                 }
                 if matches!(arg, "--help" | "-h") {
-                    peer_help("ping-peer");
+                    command_help("ping-peer");
                     return Ok(());
                 }
                 let (flag, inline) = arg
@@ -417,7 +472,7 @@ async fn run(args: &[&str]) -> Result<(), Error> {
             let mut seen = std::collections::HashSet::new();
             while let Some(arg) = args.next() {
                 if matches!(arg, "--help" | "-h") {
-                    peer_help("spawn-peer");
+                    command_help("spawn-peer");
                     return Ok(());
                 }
                 if arg == "--" || !arg.starts_with('-') {
