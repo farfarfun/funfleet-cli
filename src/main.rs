@@ -57,25 +57,33 @@ fn message(args: &[&str]) -> Result<String, Error> {
 async fn main() -> Result<(), Error> {
     let args: Vec<_> = env::args().skip(1).collect();
     let args: Vec<_> = args.iter().map(String::as_str).collect();
-    match args.as_slice() {
+    match run(&args).await {
+        Err(error)
+            if matches!(
+                args.first().copied(),
+                Some("set-mode" | "inspect-peer" | "ping-peer" | "search-peers")
+            ) =>
+        {
+            eprintln!("funfleet {}: {error}", args[0]);
+            std::process::exit(Console::peer_exit_code(error.as_ref()));
+        }
+        result => result,
+    }
+}
+
+async fn run(args: &[&str]) -> Result<(), Error> {
+    match args {
         ["set-mode", "--help" | "-h"] => println!(
             "Usage: funfleet set-mode <session-id-or-prefix> default|plan (idle OpenCode sessions)"
         ),
         ["set-mode", id, mode] => {
-            let result = async { Console::connect()?.set_mode(id, mode).await }.await;
-            match result {
-                Ok(session) => println!(
-                    "funfleet set-mode: OK - {session} (opencode) is now {mode} (applies on next resume)"
-                ),
-                Err(err) => {
-                    eprintln!("funfleet set-mode: {err}");
-                    std::process::exit(2)
-                }
-            }
+            let session = Console::connect()?.set_mode(id, mode).await?;
+            println!(
+                "funfleet set-mode: OK - {session} (opencode) is now {mode} (applies on next resume)"
+            );
         }
         ["set-mode", ..] => {
-            eprintln!("Usage: funfleet set-mode <session-id-or-prefix> default|plan");
-            std::process::exit(2)
+            return Err("Usage: funfleet set-mode <session-id-or-prefix> default|plan".into());
         }
         ["notify", ..] => {
             eprintln!("The notify command is unavailable in direct-connect mode.");
@@ -302,17 +310,10 @@ async fn main() -> Result<(), Error> {
                 }
             }
             let prompt = message(&body)?;
-            match Console::connect()?
+            let result = Console::connect()?
                 .deliver_receipt(id, &prompt, wake, mode.unwrap_or("auto"), receipt)
-                .await
-            {
-                Ok(result) => println!("{result}"),
-                Err(e) if e.is::<funfleet_api::InactivePeer>() => {
-                    eprintln!("{e}");
-                    std::process::exit(5);
-                }
-                Err(e) => return Err(e),
-            }
+                .await?;
+            println!("{result}");
         }
         ["spawn-peer", "--name", title, rest @ ..] => {
             let (body, receipt) = match rest {
