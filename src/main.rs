@@ -8,7 +8,8 @@ funfleet runner start|start-sync --workspace-root <path> [--workspace-root <path
 funfleet runner status|list|stop|logs
 funfleet runner stop-session <session-id>
 funfleet doctor
-funfleet resume [session]
+funfleet resume [session] (without a terminal, lists sessions and exits 1)
+funfleet resume --json (list local sessions as JSON lines)
 funfleet terminal <session> --share-tmux <pane-id> [--color] [--allow-input] (Unix, read-only by default; input allows commands for 15 minutes)
 funfleet terminal <session> --new-tmux --allow-input (Unix, create /bin/sh in current directory)
 funfleet import <codex|claude|pi> <default-workspace> <transcript.jsonl> [--include-images] [--include-tools]
@@ -228,6 +229,7 @@ async fn run(args: &[&str]) -> Result<(), Error> {
             cmd @ ("runner" | "doctor" | "terminal" | "import" | "hub" | "mcp" | "job" | "resume"),
             "--help" | "-h",
         ] => command_help(cmd),
+        ["resume", "--json"] => Console::connect()?.list_local_sessions_json().await?,
         ["resume", id] if id.starts_with('-') => {
             return Err("unexpected resume flag; see funfleet resume --help".into());
         }
