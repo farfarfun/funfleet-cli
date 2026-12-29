@@ -8,6 +8,7 @@ funfleet runner start|start-sync --workspace-root <path> [--workspace-root <path
 funfleet runner status|list|stop|logs
 funfleet runner stop-session <session-id>
 funfleet doctor
+funfleet doctor inline-media (check current task link publishing)
 funfleet auth status (local configuration only, no network request)
 funfleet auth login|logout (Windows Credential Manager or private Unix plaintext file)
 funfleet resume [session] (without a terminal, lists sessions and exits 1)
@@ -372,6 +373,20 @@ async fn run(args: &[&str]) -> Result<(), Error> {
             funfleet_api::import_options(agent, root, std::path::Path::new(file), false, flags)
                 .await?
         ),
+        ["doctor", "inline-media"] => {
+            println!("Inline images and video: unavailable through this bridge");
+            if env::var_os("FUNFLEET_PEER_TOKEN").is_none() {
+                return Err("display-links requires a running task credential".into());
+            }
+            let remaining = Console::connect()?
+                .inline_media_status()
+                .await
+                .map_err(|_| "display-links credential rejected or Hub unavailable")?;
+            println!("Display-links: authorized, {remaining} new links remaining");
+            if remaining == 0 {
+                return Err("link capacity reached; existing links can still be updated".into());
+            }
+        }
         ["doctor"] => println!("{}", funfleet_api::doctor().await?),
         ["runner", action @ ("status" | "list")] => println!(
             "{}",
