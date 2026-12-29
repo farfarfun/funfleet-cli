@@ -3,6 +3,7 @@ use funfleet_api::Console;
 use std::{env, io::Read, path::PathBuf};
 
 const USAGE: &str = "funfleet hub [--relay|--no-relay]
+  FUNFLEET_PORT selects the loopback port (default 7310). Set FUNFLEET_URL on clients to match.
 funfleet runner start|start-sync <workspace>
 funfleet runner start|start-sync --workspace-root <path> [--workspace-root <path> ...]
 funfleet runner status|list|stop|logs
