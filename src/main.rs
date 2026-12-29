@@ -20,6 +20,7 @@ funfleet import opencode <default-workspace|--workspace alias> <opencode.db> --s
 funfleet mcp
 funfleet set-mode <session-id-or-prefix> default|plan (idle Claude or OpenCode sessions)
 funfleet link-pr <url|owner/repo#N> (inside a running task)
+funfleet display-links [self] <http(s)-url> [title] (inside a running task)
 funfleet attach --socket <absolute-path> --list (Unix)
 funfleet attach <native-thread-id> --socket <absolute-path> [--new-view] (Unix, share completed text with Hub until Ctrl+C)
 funfleet detach <session-id> (Unix)
@@ -157,6 +158,25 @@ async fn run(args: &[&str]) -> Result<(), Error> {
         [cmd @ ("connect" | "notify"), ..] => {
             eprintln!("The {cmd} command is unavailable in direct-connect mode.");
             std::process::exit(1)
+        }
+        ["display-links", "--help" | "-h"] => command_help("display-links"),
+        ["display-links", args @ ..] => {
+            let args = args.strip_prefix(&["self"]).unwrap_or(args);
+            let [url, rest @ ..] = args else {
+                return Err("missing link".into());
+            };
+            if rest.len() > 1
+                || !url.trim().split_once("://").is_some_and(|(s, _)| {
+                    s.eq_ignore_ascii_case("http") || s.eq_ignore_ascii_case("https")
+                })
+                || env::var_os("FUNFLEET_PEER_TOKEN").is_none()
+            {
+                return Err("expected an HTTP(S) link in the current running task".into());
+            }
+            Console::connect()?
+                .display_link(url.trim(), rest.first().copied())
+                .await?;
+            println!("Link added to current session");
         }
         ["link-pr", "--help" | "-h"] => println!("Usage: funfleet link-pr <url|owner/repo#N>"),
         ["link-pr", rest @ ..] => {
