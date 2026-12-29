@@ -13,7 +13,12 @@ funfleet auth status (local configuration only, no network request)
 funfleet auth login|logout (Windows Credential Manager or private Unix plaintext file)
 funfleet codex [--dir ALIAS] [--model ID] [--effort LEVEL] [[--prompt TEXT] --json]
 funfleet codex resume <native-uuid>|--last [--all] [[--prompt TEXT] --json]
-funfleet codex --json returns sessionId, --prompt TEXT --json queues a turn and returns id and thread. Without --json a terminal is required.
+funfleet codex --json returns sessionId, --prompt TEXT --json queues a turn and returns id and thread. Start and resume require a terminal without --json.
+funfleet codex write request <thread> <path> --model <id> [--id <uuid>] (read the instruction from stdin, save and review the task JSON)
+funfleet codex write approve <id> --confirm (read the original reviewed request JSON from stdin)
+funfleet codex write list <thread>
+funfleet codex write get|diff <id>
+funfleet codex write stop|keep|discard <id> <generation>
 funfleet resume [session] (without a terminal, lists sessions and exits 1)
 funfleet resume --json (list local sessions as JSON lines)
 funfleet terminal <session> --share-tmux <pane-id> [--color] [--allow-input] (Unix, read-only by default; input allows commands for 15 minutes)
@@ -145,6 +150,46 @@ fn runner_paths(args: &[&str]) -> Result<(PathBuf, Option<Vec<PathBuf>>), Error>
         return Err("provide 1 to 64 workspace roots".into());
     }
     Ok((roots.remove(0), Some(roots)))
+}
+
+async fn codex_write(args: &[&str]) -> Result<(), Error> {
+    let console = Console::connect()?;
+    let usage = "see funfleet codex write --help";
+    let result = match args {
+        ["request", thread, path, "--model", model, rest @ ..]
+            if !model.starts_with('-') && !model.trim().is_empty() =>
+        {
+            let id = match rest {
+                [] => None,
+                ["--id", id] => Some(*id),
+                _ => return Err(usage.into()),
+            };
+            let prompt = message(None, Some("-"))?;
+            console
+                .request_write(thread, path, model, &prompt, id)
+                .await?
+        }
+        ["approve", id, "--confirm"] => {
+            // A JSON-escaped instruction can take six times its original byte count.
+            let mut reviewed = String::new();
+            std::io::stdin()
+                .take(131073)
+                .read_to_string(&mut reviewed)?;
+            if reviewed.len() > 131072 {
+                return Err("write request JSON exceeds 128 KiB".into());
+            }
+            console.approve_write(id, &reviewed).await?
+        }
+        [action @ ("list" | "get" | "diff"), id] => console.inspect_write(action, id).await?,
+        [action @ ("stop" | "keep" | "discard"), id, generation] => {
+            console
+                .change_write(action, id, generation.parse()?)
+                .await?
+        }
+        _ => return Err(usage.into()),
+    };
+    println!("{result}");
+    Ok(())
 }
 
 async fn codex(args: &[&str]) -> Result<(), Error> {
@@ -320,6 +365,8 @@ async fn run(args: &[&str]) -> Result<(), Error> {
             | "resume"),
             "--help" | "-h",
         ] => command_help(cmd),
+        ["codex", "write", "--help" | "-h"] => command_help("codex"),
+        ["codex", "write", rest @ ..] => codex_write(rest).await?,
         ["codex", rest @ ..] => codex(rest).await?,
         ["resume", "--json"] => Console::connect()?.list_local_sessions_json().await?,
         ["resume", id] if id.starts_with('-') => {
