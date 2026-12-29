@@ -8,6 +8,7 @@ funfleet runner start|start-sync --workspace-root <path> [--workspace-root <path
 funfleet runner status|list|stop|logs
 funfleet runner stop-session <session-id>
 funfleet doctor
+funfleet auth status (local configuration only, no network request)
 funfleet resume [session] (without a terminal, lists sessions and exits 1)
 funfleet resume --json (list local sessions as JSON lines)
 funfleet terminal <session> --share-tmux <pane-id> [--color] [--allow-input] (Unix, read-only by default; input allows commands for 15 minutes)
@@ -145,8 +146,11 @@ async fn run(args: &[&str]) -> Result<(), Error> {
         ["set-mode", ..] => {
             return Err("Usage: funfleet set-mode <session-id-or-prefix> default|plan".into());
         }
-        ["notify", ..] => {
-            eprintln!("The notify command is unavailable in direct-connect mode.");
+        ["auth"] | ["auth", "help" | "--help" | "-h"] => command_help("auth"),
+        ["auth", "status"] => println!("{}", funfleet_api::auth_status()?),
+        ["auth", ..] => return Err("Usage: funfleet auth status".into()),
+        [cmd @ ("connect" | "notify"), ..] => {
+            eprintln!("The {cmd} command is unavailable in direct-connect mode.");
             std::process::exit(1)
         }
         ["link-pr", "--help" | "-h"] => println!("Usage: funfleet link-pr <url|owner/repo#N>"),
