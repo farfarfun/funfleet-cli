@@ -11,6 +11,9 @@ funfleet doctor
 funfleet doctor inline-media (check current task link publishing)
 funfleet auth status (local configuration only, no network request)
 funfleet auth login|logout (Windows Credential Manager or private Unix plaintext file)
+funfleet codex [--dir ALIAS] [--model ID] [--effort LEVEL] [[--prompt TEXT] --json]
+funfleet codex resume <native-uuid>|--last [--all] [[--prompt TEXT] --json]
+funfleet codex --json returns sessionId, --prompt TEXT --json queues a turn and returns id and thread. Without --json a terminal is required.
 funfleet resume [session] (without a terminal, lists sessions and exits 1)
 funfleet resume --json (list local sessions as JSON lines)
 funfleet terminal <session> --share-tmux <pane-id> [--color] [--allow-input] (Unix, read-only by default; input allows commands for 15 minutes)
@@ -68,11 +71,18 @@ async fn main() -> Result<(), Error> {
         Err(error)
             if matches!(
                 args.first().copied(),
-                Some("set-mode" | "inspect-peer" | "ping-peer" | "search-peers" | "spawn-peer")
+                Some(
+                    "codex"
+                        | "set-mode"
+                        | "inspect-peer"
+                        | "ping-peer"
+                        | "search-peers"
+                        | "spawn-peer"
+                )
             ) =>
         {
             eprintln!("funfleet {}: {error}", args[0]);
-            std::process::exit(if args[0] == "spawn-peer" {
+            std::process::exit(if matches!(args[0], "spawn-peer" | "codex") {
                 Console::spawn_exit_code(error.as_ref())
             } else {
                 Console::peer_exit_code(error.as_ref())
@@ -135,6 +145,56 @@ fn runner_paths(args: &[&str]) -> Result<(PathBuf, Option<Vec<PathBuf>>), Error>
         return Err("provide 1 to 64 workspace roots".into());
     }
     Ok((roots.remove(0), Some(roots)))
+}
+
+async fn codex(args: &[&str]) -> Result<(), Error> {
+    use std::io::IsTerminal;
+    let (args, json) = match args {
+        [args @ .., "--json"] => (args, true),
+        _ if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() => (args, false),
+        _ => return Err("use --json outside a terminal".into()),
+    };
+    let (args, prompt) = match args {
+        [args @ .., "--prompt", text] if json => (args, Some(message(Some(text), None)?)),
+        _ => (args, None),
+    };
+    let console = Console::connect()?;
+    let id = match args {
+        ["resume", "--last"] => console.resolve_codex(None, false).await?,
+        ["resume", "--last", "--all"] => console.resolve_codex(None, true).await?,
+        ["resume", native] => console.resolve_codex(Some(native), false).await?,
+        _ => {
+            let (mut directory, mut model, mut effort) = (None, None, None);
+            let mut options = args.iter().copied();
+            while let Some(flag) = options.next() {
+                let slot = match flag {
+                    "--dir" => &mut directory,
+                    "--model" => &mut model,
+                    "--effort" => &mut effort,
+                    _ => return Err("unexpected option, see funfleet codex --help".into()),
+                };
+                let value = options
+                    .next()
+                    .filter(|s| !s.starts_with('-') && !s.trim().is_empty())
+                    .ok_or("missing option value")?;
+                if slot.replace(value).is_some() {
+                    return Err("duplicate codex option".into());
+                }
+            }
+            console
+                .start_codex(directory.unwrap_or("default"), model, effort)
+                .await?
+        }
+    };
+    if let Some(text) = prompt {
+        println!("{}", console.submit_codex(&id, &text).await?);
+    } else if json {
+        println!(r#"{{"sessionId":"{id}"}}"#);
+    } else {
+        eprintln!("Codex session {id}");
+        console.resume(Some(&id)).await?;
+    }
+    Ok(())
 }
 
 async fn run(args: &[&str]) -> Result<(), Error> {
@@ -256,9 +316,11 @@ async fn run(args: &[&str]) -> Result<(), Error> {
         #[cfg(unix)]
         ["terminal", id, "--share-tmux", pane] => Console::connect()?.share_pane(id, pane).await?,
         [
-            cmd @ ("runner" | "doctor" | "terminal" | "import" | "hub" | "mcp" | "job" | "resume"),
+            cmd @ ("codex" | "runner" | "doctor" | "terminal" | "import" | "hub" | "mcp" | "job"
+            | "resume"),
             "--help" | "-h",
         ] => command_help(cmd),
+        ["codex", rest @ ..] => codex(rest).await?,
         ["resume", "--json"] => Console::connect()?.list_local_sessions_json().await?,
         ["resume", id] if id.starts_with('-') => {
             return Err("unexpected resume flag; see funfleet resume --help".into());
