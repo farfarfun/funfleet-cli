@@ -9,6 +9,7 @@ funfleet runner status|list|stop|logs
 funfleet runner stop-session <session-id>
 funfleet doctor
 funfleet auth status (local configuration only, no network request)
+funfleet auth login|logout (Unix, private plaintext file for this Hub origin)
 funfleet resume [session] (without a terminal, lists sessions and exits 1)
 funfleet resume --json (list local sessions as JSON lines)
 funfleet terminal <session> --share-tmux <pane-id> [--color] [--allow-input] (Unix, read-only by default; input allows commands for 15 minutes)
@@ -148,7 +149,11 @@ async fn run(args: &[&str]) -> Result<(), Error> {
         }
         ["auth"] | ["auth", "help" | "--help" | "-h"] => command_help("auth"),
         ["auth", "status"] => println!("{}", funfleet_api::auth_status()?),
-        ["auth", ..] => return Err("Usage: funfleet auth status".into()),
+        #[cfg(unix)]
+        ["auth", "login"] => funfleet_api::auth_login()?,
+        #[cfg(unix)]
+        ["auth", "logout"] => funfleet_api::auth_logout()?,
+        ["auth", ..] => return Err("Usage: funfleet auth status|login|logout".into()),
         [cmd @ ("connect" | "notify"), ..] => {
             eprintln!("The {cmd} command is unavailable in direct-connect mode.");
             std::process::exit(1)
