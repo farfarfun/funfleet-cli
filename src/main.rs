@@ -5,6 +5,7 @@ use std::{env, io::Read, path::PathBuf};
 const USAGE: &str = "funfleet hub [--relay|--no-relay]
   FUNFLEET_PORT selects the loopback port (default 7310). Set FUNFLEET_URL on clients to match.
 funfleet runner start|start-sync <workspace>
+funfleet runner team <workspace> (Linux, one dedicated resource and offline Codex image)
 funfleet runner start|start-sync --workspace-root <path> [--workspace-root <path> ...]
 funfleet runner status|list|stop|logs
 funfleet runner stop-session <session-id>
@@ -498,6 +499,8 @@ async fn run(args: &[&str]) -> Result<(), Error> {
             }
         }
         ["doctor"] => println!("{}", funfleet_api::doctor().await?),
+        #[cfg(target_os = "linux")]
+        ["runner", "team", root] => funfleet_api::team_runner(std::path::Path::new(root)).await?,
         ["runner", action @ ("status" | "list")] => println!(
             "{}",
             funfleet_api::runner_control(None, *action == "list").await?
