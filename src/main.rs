@@ -304,6 +304,7 @@ async fn run(args: &[&str]) -> Result<(), Error> {
             println!("Linked {repo}#{number} to session {id}");
         }
 
+        [cmd @ ("attach" | "detach"), "--help" | "-h"] => command_help(cmd),
         #[cfg(unix)]
         ["attach", "--socket", path, "--list"] | ["attach", "--list", "--socket", path] => {
             println!(
@@ -376,9 +377,7 @@ async fn run(args: &[&str]) -> Result<(), Error> {
         }
         ["resume"] => Console::connect()?.resume(None).await?,
         ["resume", id] => Console::connect()?.resume(Some(id)).await?,
-        ["attach" | "detach", "--help" | "-h"] | ["--help"] | ["-h"] => {
-            println!("{USAGE}")
-        }
+        ["--help"] | ["-h"] => println!("{USAGE}"),
         ["--version"] | ["-v"] => println!("{}", env!("CARGO_PKG_VERSION")),
         ["usage", "--help" | "-h"] => println!("{USAGE}"),
         ["usage", rest @ ..] => {
@@ -499,6 +498,7 @@ async fn run(args: &[&str]) -> Result<(), Error> {
             }
         }
         ["doctor"] => println!("{}", funfleet_api::doctor().await?),
+        ["runner", "team", "--help" | "-h"] => command_help("runner"),
         #[cfg(target_os = "linux")]
         ["runner", "team", root] => funfleet_api::team_runner(std::path::Path::new(root)).await?,
         ["runner", action @ ("status" | "list")] => println!(
