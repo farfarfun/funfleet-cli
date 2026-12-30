@@ -1,6 +1,6 @@
 # funfleet-cli
 
-FunFleet 命令行入口，启动中心服务和各开发机上的执行服务。该组件随 FunFleet 联合工作区固定版本，当前属于早期开发预览。
+FunFleet 命令行入口，启动中心服务和各开发机上的执行服务。该组件随 FunFleet 联合工作区固定版本，随 v0.2.0 交付，团队功能默认关闭。
 
 ## 使用
 
@@ -8,7 +8,7 @@ FunFleet 命令行入口，启动中心服务和各开发机上的执行服务�
 
 ### 团队执行机
 
-团队协作开发分支在专用 Linux 执行机上使用 `funfleet runner team /srv/repo`。先运行 `funfleet runner team --help` 查看用法。项目管理员在团队网页登记机器与绝对工作目录，执行机只使用该资源的独立凭据、本地离线镜像和专用模型配置。真人通过 Web 逐次审批。完整配置与恢复步骤见[团队试用手册](https://github.com/farfarfun/funfleet-dev/blob/development/team-collaboration/docs/010-team-setup.md#独立执行机)。该命令不包含在已发布的个人版 v0.1.0 中。
+团队试用环境在专用 Linux 执行机上使用 `funfleet runner team /srv/repo`。先运行 `funfleet runner team --help` 查看用法。项目管理员在团队网页登记机器与绝对工作目录，执行机只使用该资源的独立凭据、本地离线镜像和专用模型配置。真人通过 Web 逐次审批。完整配置与恢复步骤见[团队试用手册](https://github.com/farfarfun/funfleet-dev/blob/master/docs/010-team-setup.md#独立执行机)。该命令不包含在已发布的个人版 v0.1.0 中。
 
 ### Codex 单文件授权
 
